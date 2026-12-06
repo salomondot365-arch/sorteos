@@ -3,21 +3,79 @@
 @tailwind utilities;
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #090d16;
+  --foreground: #f8fafc;
+  --brand-primary: #f59e0b;
+  --brand-secondary: #0f172a;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  scroll-behavior: smooth;
 }
 
 body {
   color: var(--foreground);
   background: var(--background);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
+  overflow-x: hidden;
+}
+
+@keyframes sheen {
+  0% {
+    transform: translateX(-140%) skewX(-20deg);
+  }
+
+  100% {
+    transform: translateX(240%) skewX(-20deg);
+  }
+}
+
+.animate-sheen {
+  animation: sheen 2.8s ease-in-out infinite;
+}
+
+/* Impresión profesional en hojas A4 (16 tickets por hoja) */
+@page {
+  size: A4 portrait;
+  margin: 6mm;
+}
+
+@media print {
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .hoja-a4 {
+    width: 198mm !important;
+    min-height: 285mm !important;
+    margin: 0 auto !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    border: none !important;
+    page-break-after: always;
+    break-after: page;
+  }
+
+  .hoja-a4:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+
+  .ticket-a4-item {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
 }
 
 @layer utilities {

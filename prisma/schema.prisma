@@ -1,0 +1,410 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ==========================================
+// ENUMS DEL SISTEMA
+// ==========================================
+
+enum RolUsuario {
+  ADMIN
+  ASISTENTE
+}
+
+enum EstadoPremio {
+  BORRADOR
+  ACTIVO
+  PAUSADO
+  FINALIZADO
+  SORTEADO
+}
+
+enum TipoAnimacion {
+  NINGUNA
+  FLOTAR
+  PULSO
+  BRILLO
+  REBOTE
+  ZOOM
+}
+
+enum EstadoInscripcion {
+  PENDIENTE
+  APROBADO
+  NO_VALIDO
+}
+
+enum TipoTicket {
+  SORTEO
+  PREMIO_REFERIDO
+  SORTEO_REFERIDOS
+}
+
+enum TipoSorteo {
+  GENERAL
+  REFERIDOS
+}
+
+// ==========================================
+// 1. CONFIGURACIÓN GENERAL DE LA EMPRESA
+// ==========================================
+
+model ConfiguracionEmpresa {
+  id                       Int      @id @default(1)
+  ruc                      String   @default("")
+  razonSocial              String   @default("Mi Empresa S.A.C.")
+  nombreComercial          String?
+  slogan                   String?
+  logoPrincipalUrl         String?
+  logoPrincipalPath        String?
+  logoTicketUrl            String?
+  logoTicketPath           String?
+  faviconUrl               String?
+  faviconPath              String?
+  whatsappNumero           String   @default("")
+  colorPrimario            String   @default("#F59E0B")
+  colorSecundario          String   @default("#0F172A")
+  terminosGenerales        String   @default("") @db.Text
+  textoPiePagina           String?
+
+  // Módulos opcionales y seguridad visual
+  moduloSorteoActivo       Boolean  @default(true)
+  escaneoFintaActivo       Boolean  @default(true)
+  escaneoFintaProbabilidad Int      @default(35)
+
+  // Plantillas editables de mensajes para WhatsApp
+  plantillaMsgAprobado     String   @default("¡FELICIDADES {NOMBRE}! Estás participando para el sorteo de {PREMIO}. Tu número de ticket es: {TICKET}") @db.Text
+  plantillaMsgGratis       String   @default("¡FELICIDADES {NOMBRE}! Ya estás participando gratis en {PREMIO}. Tu número de ticket es: {TICKET}") @db.Text
+  plantillaMsgNoValido     String   @default("Hola {NOMBRE}, tu operación para {PREMIO} no es válida. Por favor, verifica tu comprobante e inténtalo nuevamente.") @db.Text
+  plantillaMsgReferidoMeta String   @default("¡FELICIDADES {NOMBRE}! Completaste tu meta de referidos en {PREMIO} y ganaste automáticamente: {PREMIO_REFERIDO}") @db.Text
+
+  // Métodos de pago (Yape, Plin, cuentas bancarias, QR) y redes sociales en JSON editable
+  metodosPago              Json?
+  redesSociales            Json?
+
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+}
+
+// ==========================================
+// 2. USUARIOS Y PERMISOS (NEXTAUTH)
+// ==========================================
+
+model Usuario {
+  id                     String            @id @default(cuid())
+  nombre                 String
+  email                  String            @unique
+  passwordHash           String
+  rol                    RolUsuario        @default(ASISTENTE)
+  activo                 Boolean           @default(true)
+
+  // Permisos granulares editables por el Administrador
+  permValidarPagos       Boolean           @default(true)
+  permGestionarPremios   Boolean           @default(false)
+  permEditarConfig       Boolean           @default(false)
+  permImprimirTickets    Boolean           @default(true)
+  permEjecutarSorteo     Boolean           @default(false)
+  permGestionarUsuarios  Boolean           @default(false)
+  permVerReportes        Boolean           @default(true)
+  permGestionarBanners   Boolean           @default(false)
+
+  inscripcionesValidadas Inscripcion[]     @relation("UsuarioValidador")
+  sorteosEjecutados      SorteoRealizado[] @relation("UsuarioSorteo")
+
+  createdAt              DateTime          @default(now())
+  updatedAt              DateTime          @updatedAt
+}
+
+// ==========================================
+// 3. BANNERS / PROMOCIONES PNG ANIMADAS
+// ==========================================
+
+model BannerPromocion {
+  id            String        @id @default(cuid())
+  titulo        String
+  subtitulo     String?
+  textoBoton    String?       @default("Participar ahora")
+  imagenPngUrl  String
+  imagenPngPath String?
+  animacion     TipoAnimacion @default(FLOTAR)
+  orden         Int           @default(0)
+  activo        Boolean       @default(true)
+  premioId      String?
+  premio        Premio?       @relation(fields: [premioId], references: [id], onDelete: SetNull)
+
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@index([activo, orden])
+}
+
+// ==========================================
+// 4. PREMIOS / SORTEOS / PROMOCIONES
+// ==========================================
+
+model Premio {
+  id                       String             @id @default(cuid())
+  slug                     String             @unique
+  titulo                   String
+  subtitulo                String?
+  descripcion              String?            @db.Text
+  imagenPrincipalUrl       String
+  imagenPrincipalPath      String?
+  animacionImagen          TipoAnimacion      @default(FLOTAR)
+  estado                   EstadoPremio       @default(BORRADOR)
+  destacado                Boolean            @default(false)
+  orden                    Int                @default(0)
+
+  // Visibilidad y fechas (cuenta regresiva y entrega)
+  mostrarContador          Boolean            @default(true)
+  mostrarStock             Boolean            @default(true)
+  fechaInicio              DateTime           @default(now())
+  fechaSorteo              DateTime
+  fechaEntrega             DateTime?
+
+  // Modalidad de costo y límites
+  esDePago                 Boolean            @default(true)
+  precioTicket             Decimal            @default(0) @db.Decimal(10, 2)
+  permitirMultiplesTickets Boolean            @default(true)
+  maxTicketsTotal          Int?
+  maxTicketsPorPersona     Int                @default(0)
+
+  // Configuración de referidos por premio (Ej: inscríbete + 9 = 10 -> casaca gratis)
+  usaReferidos             Boolean            @default(false)
+  metaReferidos            Int                @default(9)
+  incluyePropioEnMeta      Boolean            @default(true)
+  premioAutomaticoReferido String?
+  sorteoExtraReferidos     Boolean            @default(false)
+  premioSorteoReferidos    String?
+
+  // Escala dinámica de precios por referidos y pago grupal
+  usaEscalaPrecios         Boolean            @default(false)
+  escalaPrecios            Json?
+  precioMinimoTicket       Decimal            @default(0) @db.Decimal(10, 2)
+  descuentoAplicaATitular  Boolean            @default(true)
+  permiteInscripcionGrupal Boolean            @default(false)
+
+  // Nomenclatura personalizada de tickets (Ej: E001-00001, B001-00001, C125-00001)
+  serieTicket              String
+  separadorTicket          String             @default("-")
+  longitudCorrelativo      Int                @default(5)
+  ultimoCorrelativo        Int                @default(0)
+
+  // Términos y condiciones específicos de este premio
+  terminosEspecificos      String?            @db.Text
+
+  // Relaciones
+  imagenes                 PremioImagen[]
+  banners                  BannerPromocion[]
+  inscripciones            Inscripcion[]
+  tickets                  Ticket[]
+  progresosReferidos       ProgresoReferido[]
+  sorteos                  SorteoRealizado[]
+
+  createdAt                DateTime           @default(now())
+  updatedAt                DateTime           @updatedAt
+
+  @@index([estado, orden])
+  @@index([fechaSorteo])
+}
+
+model PremioImagen {
+  id        String        @id @default(cuid())
+  premioId  String
+  premio    Premio        @relation(fields: [premioId], references: [id], onDelete: Cascade)
+  url       String
+  path      String?
+  animacion TipoAnimacion @default(NINGUNA)
+  orden     Int           @default(0)
+  createdAt DateTime      @default(now())
+
+  @@index([premioId, orden])
+}
+
+// ==========================================
+// 5. PARTICIPANTES (CONSULTA ÚNICA POR DNI)
+// ==========================================
+
+model Participante {
+  id                     String             @id @default(cuid())
+  dni                    String             @unique
+  nombres                String
+  apellidos              String
+  whatsapp               String
+  codigoPersonal         String             @unique
+  bloqueado              Boolean            @default(false)
+  notas                  String?
+
+  inscripciones          Inscripcion[]      @relation("ParticipanteInscripciones")
+  inscripcionesReferidas Inscripcion[]      @relation("ReferidorInscripciones")
+  tickets                Ticket[]
+  progresosReferidos     ProgresoReferido[]
+  premiosGanados         GanadorSorteo[]
+
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+
+  @@index([dni])
+  @@index([codigoPersonal])
+}
+
+// ==========================================
+// 6. INSCRIPCIONES Y VALIDACIÓN DE PAGOS
+// ==========================================
+
+model Inscripcion {
+  id                     String            @id @default(cuid())
+  premioId               String
+  premio                 Premio            @relation(fields: [premioId], references: [id], onDelete: Cascade)
+  participanteId         String
+  participante           Participante      @relation("ParticipanteInscripciones", fields: [participanteId], references: [id], onDelete: Cascade)
+
+  // Código de referido usado (opcional)
+  referidorId            String?
+  referidor              Participante?     @relation("ReferidorInscripciones", fields: [referidorId], references: [id], onDelete: SetNull)
+  codigoReferidoUsado    String?
+
+  // Agrupación de pago grupal (titular + referidos en un mismo comprobante)
+  lotePagoId             String?
+  esCabeceraLote         Boolean           @default(true)
+  precioUnitarioAplicado Decimal           @default(0) @db.Decimal(10, 2)
+
+  // Detalle de operación y comprobante optimizado en KB
+  cantidadTickets        Int               @default(1)
+  montoTotal             Decimal           @default(0) @db.Decimal(10, 2)
+  metodoPagoUsado        String?
+  numeroOperacion        String?
+  comprobanteUrl         String?
+  comprobantePath        String?
+  comprobantePesoKb      Int?
+  intentosSubida         Int               @default(1)
+
+  // Estado y auditoría de validación
+  estado                 EstadoInscripcion @default(PENDIENTE)
+  motivoRechazo          String?
+  observacionAdmin       String?
+  validadoPorId          String?
+  validadoPor            Usuario?          @relation("UsuarioValidador", fields: [validadoPorId], references: [id], onDelete: SetNull)
+  validadoAt             DateTime?
+
+  // Seguimiento de envío por WhatsApp
+  whatsappEnviado        Boolean           @default(false)
+  whatsappEnviadoAt      DateTime?
+
+  tickets                Ticket[]
+
+  createdAt              DateTime          @default(now())
+  updatedAt              DateTime          @updatedAt
+
+  @@index([premioId, estado])
+  @@index([participanteId])
+  @@index([referidorId])
+  @@index([lotePagoId])
+  @@index([numeroOperacion])
+  @@index([createdAt])
+}
+
+// ==========================================
+// 7. TICKETS ÚNICOS E IMPRESIÓN A4 (16 POR HOJA)
+// ==========================================
+
+model Ticket {
+  id                String          @id @default(cuid())
+  codigo            String          @unique
+  correlativo       Int
+  tipo              TipoTicket      @default(SORTEO)
+  premioId          String
+  premio            Premio          @relation(fields: [premioId], references: [id], onDelete: Cascade)
+  participanteId    String
+  participante      Participante    @relation(fields: [participanteId], references: [id], onDelete: Cascade)
+  inscripcionId     String?
+  inscripcion       Inscripcion?    @relation(fields: [inscripcionId], references: [id], onDelete: SetNull)
+
+  // Código de barras e impresión A4
+  codigoBarrasValor String          @unique
+  impreso           Boolean         @default(false)
+  vecesImpreso      Int             @default(0)
+  impresoAt         DateTime?
+  anulado           Boolean         @default(false)
+  motivoAnulacion   String?
+
+  ganadores         GanadorSorteo[]
+
+  createdAt         DateTime        @default(now())
+
+  @@unique([premioId, correlativo])
+  @@index([premioId, anulado])
+  @@index([participanteId])
+  @@index([impreso])
+}
+
+// ==========================================
+// 8. PROGRESO DE REFERIDOS POR PREMIO
+// ==========================================
+
+model ProgresoReferido {
+  id                   String       @id @default(cuid())
+  premioId             String
+  premio               Premio       @relation(fields: [premioId], references: [id], onDelete: Cascade)
+  participanteId       String
+  participante         Participante @relation(fields: [participanteId], references: [id], onDelete: Cascade)
+  cantidadReferidos    Int          @default(0)
+  metasCompletadas     Int          @default(0)
+  metaAlcanzada        Boolean      @default(false)
+  fechaMetaAlcanzada   DateTime?
+  premiosEntregados    Int          @default(0)
+  premioEntregado      Boolean      @default(false)
+  fechaPremioEntregado DateTime?
+  notas                String?
+
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
+
+  @@unique([premioId, participanteId])
+  @@index([premioId, metaAlcanzada])
+}
+
+// ==========================================
+// 9. MÓDULO OPCIONAL DE SORTEO Y GANADORES
+// ==========================================
+
+model SorteoRealizado {
+  id                 String          @id @default(cuid())
+  premioId           String
+  premio             Premio          @relation(fields: [premioId], references: [id], onDelete: Cascade)
+  tipo               TipoSorteo      @default(GENERAL)
+  titulo             String
+  totalParticipantes Int             @default(0)
+  ejecutadoPorId     String?
+  ejecutadoPor       Usuario?        @relation("UsuarioSorteo", fields: [ejecutadoPorId], references: [id], onDelete: SetNull)
+  fechaEjecucion     DateTime        @default(now())
+  ganadores          GanadorSorteo[]
+
+  @@index([premioId])
+}
+
+model GanadorSorteo {
+  id                String          @id @default(cuid())
+  sorteoId          String
+  sorteo            SorteoRealizado @relation(fields: [sorteoId], references: [id], onDelete: Cascade)
+  puesto            Int             @default(1)
+  ticketId          String?
+  ticket            Ticket?         @relation(fields: [ticketId], references: [id], onDelete: SetNull)
+  participanteId    String
+  participante      Participante    @relation(fields: [participanteId], references: [id], onDelete: Cascade)
+  descripcionPremio String?
+  entregado         Boolean         @default(false)
+  fechaEntrega      DateTime?
+  notas             String?
+
+  createdAt         DateTime        @default(now())
+
+  @@index([sorteoId])
+  @@index([participanteId])
+}
