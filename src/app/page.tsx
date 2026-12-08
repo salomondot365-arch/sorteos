@@ -1,8 +1,9 @@
 import type { CSSProperties } from "react";
 import { obtenerDatosInicioPublico } from "@/lib/config-publica";
 import NavbarPublico from "@/components/public/NavbarPublico";
-import HeroBanners from "@/components/public/HeroBanners";
+import AbanicoPremios from "@/components/public/AbanicoPremios";
 import GrillaPremios from "@/components/public/GrillaPremios";
+import HeroBanners from "@/components/public/HeroBanners";
 import FooterPublico from "@/components/public/FooterPublico";
 
 export const dynamic = "force-dynamic";
@@ -28,13 +29,22 @@ export default async function HomePage() {
       <NavbarPublico config={config} />
 
       <main className="flex-1">
+        {/* 1. Abanico interactivo de cartas justo debajo del header */}
+        <AbanicoPremios
+          premios={premios}
+          colorPrimario={config.colorPrimario}
+        />
+
+        {/* 2. Grilla completa de premios */}
+        <GrillaPremios premios={premios} colorPrimario={config.colorPrimario} />
+
+        {/* 3. Banners combinados con el fondo + "Participa fácil, transparente y al instante" */}
         <HeroBanners
           config={config}
           banners={banners}
           proximoPremio={proximoPremio}
+          premios={premios}
         />
-
-        <GrillaPremios premios={premios} colorPrimario={config.colorPrimario} />
       </main>
 
       <FooterPublico config={config} />
