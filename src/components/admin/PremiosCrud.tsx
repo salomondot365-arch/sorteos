@@ -18,6 +18,9 @@ import {
     AlertCircle,
     ExternalLink,
     Sparkles,
+    Tv,
+    Tag,
+    Clock,
 } from "lucide-react";
 import PremioModalForm, {
     type PremioAdminItem,
@@ -54,10 +57,27 @@ export default function PremiosCrud({
         "TODOS"
     );
     const [modalAbierto, setModalAbierto] = useState(false);
-    const [premioEditar, setPremioEditar] = useState<PremioAdminItem | null>(null);
+    const [premioEditar, setPremioEditar] = useState<PremioAdminItem | null>(
+        null
+    );
     const [eliminandoId, setEliminandoId] = useState<string | null>(null);
     const [mensajeOk, setMensajeOk] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
+
+    const opcionesEstado = OPCIONES_ESTADO_PREMIO.some(
+        (op) => op.valor === "PROXIMAMENTE"
+    )
+        ? OPCIONES_ESTADO_PREMIO
+        : [
+            OPCIONES_ESTADO_PREMIO[0],
+            {
+                valor: "PROXIMAMENTE" as EstadoPremio,
+                etiqueta: "Próximamente",
+                claseBadge:
+                    "border-purple-500/40 bg-purple-500/15 text-purple-300",
+            },
+            ...OPCIONES_ESTADO_PREMIO.slice(1),
+        ];
 
     const abrirNuevo = () => {
         setPremioEditar(null);
@@ -149,8 +169,7 @@ export default function PremiosCrud({
 
     const obtenerBadgeEstado = (estado: EstadoPremio) => {
         return (
-            OPCIONES_ESTADO_PREMIO.find((e) => e.valor === estado) ||
-            OPCIONES_ESTADO_PREMIO[0]
+            opcionesEstado.find((e) => e.valor === estado) || opcionesEstado[0]
         );
     };
 
@@ -160,12 +179,12 @@ export default function PremiosCrud({
             <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
                 <div>
                     <h1 className="text-2xl font-bold text-white">
-                        Premios, Series de Tickets y Referidos
+                        Premios, Series de Tickets y Descuentos
                     </h1>
                     <p className="mt-1 text-sm text-slate-400">
-                        Crea y edita premios con nomenclatura propia (ej. E001-00001),
-                        fechas de sorteo/entrega, modalidad gratis o paga y reglas de
-                        referidos.
+                        Crea premios activos o en modo <strong>Próximamente</strong>, con
+                        canal de transmisión, descuento por volumen, referidos y
+                        nomenclatura propia.
                     </p>
                 </div>
 
@@ -196,7 +215,7 @@ export default function PremiosCrud({
 
             {/* Filtros */}
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="relative flex-1 max-w-md">
+                <div className="relative max-w-md flex-1">
                     <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                     <input
                         type="text"
@@ -218,7 +237,7 @@ export default function PremiosCrud({
                     >
                         Todos ({premios.length})
                     </button>
-                    {OPCIONES_ESTADO_PREMIO.map((op) => (
+                    {opcionesEstado.map((op) => (
                         <button
                             key={op.valor}
                             type="button"
@@ -250,12 +269,22 @@ export default function PremiosCrud({
                 <div className="grid gap-5 md:grid-cols-2">
                     {premiosFiltrados.map((premio) => {
                         const badgeEstado = obtenerBadgeEstado(premio.estado);
+                        const esProx = premio.estado === "PROXIMAMENTE";
                         const ejemploTicket = formatearCodigoTicket(
                             premio.serieTicket,
                             premio.separadorTicket,
                             premio.longitudCorrelativo,
                             Math.max(1, premio.ultimoCorrelativo + 1)
                         );
+                        const maxDescCantidad =
+                            premio.usaDescuentoCantidad &&
+                                premio.escalaDescuentoCantidad.length > 0
+                                ? Math.max(
+                                    ...premio.escalaDescuentoCantidad.map(
+                                        (t) => t.descuentoSoles
+                                    )
+                                )
+                                : 0;
 
                         return (
                             <div
@@ -282,18 +311,19 @@ export default function PremiosCrud({
                                                 {badgeEstado.etiqueta}
                                             </span>
 
-                                            {premio.esDePago ? (
-                                                <span
-                                                    className="rounded-full px-2.5 py-0.5 text-[11px] font-extrabold text-slate-950"
-                                                    style={{ backgroundColor: colorPrimario }}
-                                                >
-                                                    S/ {premio.precioTicket.toFixed(2)}
-                                                </span>
-                                            ) : (
-                                                <span className="rounded-full bg-emerald-400 px-2.5 py-0.5 text-[11px] font-extrabold text-slate-950">
-                                                    GRATIS
-                                                </span>
-                                            )}
+                                            {!esProx &&
+                                                (premio.esDePago ? (
+                                                    <span
+                                                        className="rounded-full px-2.5 py-0.5 text-[11px] font-extrabold text-slate-950"
+                                                        style={{ backgroundColor: colorPrimario }}
+                                                    >
+                                                        S/ {premio.precioTicket.toFixed(2)}
+                                                    </span>
+                                                ) : (
+                                                    <span className="rounded-full bg-emerald-400 px-2.5 py-0.5 text-[11px] font-extrabold text-slate-950">
+                                                        GRATIS
+                                                    </span>
+                                                ))}
 
                                             {premio.destacado && (
                                                 <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-300">
@@ -307,37 +337,64 @@ export default function PremiosCrud({
                                             {premio.titulo}
                                         </h3>
 
-                                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-400">
-                                            <span className="inline-flex items-center gap-1 font-mono text-amber-300">
-                                                <Ticket className="h-3.5 w-3.5" />
-                                                {ejemploTicket}
-                                            </span>
-                                            <span>
-                                                Emitidos:{" "}
-                                                <strong className="text-slate-200">
-                                                    {premio.ticketsCount}
-                                                </strong>
-                                                {premio.maxTicketsTotal
-                                                    ? ` / ${premio.maxTicketsTotal}`
-                                                    : ""}
-                                            </span>
-                                        </div>
-
-                                        <p className="flex items-center gap-1.5 text-[11px] text-slate-400">
-                                            <Calendar className="h-3.5 w-3.5 shrink-0" />
-                                            Sorteo: {formatearFechaCorta(premio.fechaSorteo)}
-                                        </p>
-
-                                        {premio.usaReferidos && (
-                                            <p className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-300">
-                                                <Users className="h-3.5 w-3.5 shrink-0" />
-                                                Referidos activos (meta:{" "}
-                                                {premio.incluyePropioEnMeta
-                                                    ? `${premio.metaReferidos + 1} total`
-                                                    : premio.metaReferidos}
-                                                )
+                                        {esProx ? (
+                                            <p className="inline-flex items-center gap-1.5 rounded-lg border border-purple-500/30 bg-purple-500/10 px-2.5 py-1 text-[11px] font-semibold text-purple-200">
+                                                <Clock className="h-3.5 w-3.5 shrink-0" />
+                                                Anunciado en portada • Fecha y precio pendientes de
+                                                activar
                                             </p>
+                                        ) : (
+                                            <>
+                                                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-400">
+                                                    <span className="inline-flex items-center gap-1 font-mono text-amber-300">
+                                                        <Ticket className="h-3.5 w-3.5" />
+                                                        {ejemploTicket}
+                                                    </span>
+                                                    <span>
+                                                        Emitidos:{" "}
+                                                        <strong className="text-slate-200">
+                                                            {premio.ticketsCount}
+                                                        </strong>
+                                                        {premio.maxTicketsTotal
+                                                            ? ` / ${premio.maxTicketsTotal}`
+                                                            : ""}
+                                                    </span>
+                                                </div>
+
+                                                <p className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                                                    <Calendar className="h-3.5 w-3.5 shrink-0" />
+                                                    Sorteo: {formatearFechaCorta(premio.fechaSorteo)}
+                                                </p>
+                                            </>
                                         )}
+
+                                        {/* Etiquetas de canal, descuento por cantidad y referidos */}
+                                        <div className="flex flex-wrap gap-1.5 pt-0.5">
+                                            {(premio.canalSorteoNombre || premio.canalSorteoUrl) && (
+                                                <span className="inline-flex items-center gap-1 rounded-lg bg-sky-500/10 px-2 py-0.5 text-[11px] font-semibold text-sky-300">
+                                                    <Tv className="h-3 w-3 shrink-0" />
+                                                    {premio.canalSorteoNombre || "En vivo"}
+                                                </span>
+                                            )}
+
+                                            {maxDescCantidad > 0 && (
+                                                <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-300">
+                                                    <Tag className="h-3 w-3 shrink-0" />
+                                                    Desc. cantidad (hasta -S/ {maxDescCantidad})
+                                                </span>
+                                            )}
+
+                                            {premio.usaReferidos && (
+                                                <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-300">
+                                                    <Users className="h-3 w-3 shrink-0" />
+                                                    Referidos (meta:{" "}
+                                                    {premio.incluyePropioEnMeta
+                                                        ? `${premio.metaReferidos + 1} total`
+                                                        : premio.metaReferidos}
+                                                    )
+                                                </span>
+                                            )}
+                                        </div>
                                     </div>
                                 </div>
 
@@ -359,7 +416,7 @@ export default function PremiosCrud({
                                             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-700"
                                         >
                                             <Pencil className="h-3.5 w-3.5" />
-                                            Editar
+                                            {esProx ? "Configurar y activar" : "Editar"}
                                         </button>
 
                                         <button

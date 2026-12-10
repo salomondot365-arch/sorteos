@@ -1,6 +1,13 @@
+//src/components/public/FormularioInscripcion.tsx
 "use client";
 
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import {
+    useEffect,
+    useRef,
+    useState,
+    type ChangeEvent,
+    type FormEvent,
+} from "react";
 import Link from "next/link";
 import {
     Search,
@@ -26,12 +33,14 @@ import {
     Trash2,
     TrendingDown,
     Sparkles,
+    Tag,
 } from "lucide-react";
 import type { MetodoPagoItem } from "@/components/admin/ConfigEmpresaForm";
 import EscaneoComprobanteModal from "@/components/public/EscaneoComprobanteModal";
 import ModalTerminos from "@/components/public/ModalTerminos";
 import {
     calcularPrecioConReferidos,
+    type TramoDescuentoCantidad,
     type TramoPrecioReferido,
 } from "@/lib/precios-referidos";
 
@@ -45,6 +54,8 @@ export interface PremioFormularioDTO {
     maxTicketsTotal: number | null;
     maxTicketsPorPersona: number;
     ticketsEmitidos: number;
+    usaDescuentoCantidad: boolean;
+    escalaDescuentoCantidad: TramoDescuentoCantidad[];
     usaReferidos: boolean;
     metaReferidos: number;
     incluyePropioEnMeta: boolean;
@@ -67,6 +78,7 @@ interface FormularioInscripcionProps {
     escaneoFintaActivo: boolean;
     escaneoFintaProbabilidad: number;
     codigoReferidoInicial?: string;
+    enfocarDniInicial?: boolean;
 }
 
 interface ReferidoLoteItem {
@@ -113,8 +125,10 @@ export default function FormularioInscripcion({
     escaneoFintaActivo,
     escaneoFintaProbabilidad,
     codigoReferidoInicial = "",
+    enfocarDniInicial = false,
 }: FormularioInscripcionProps) {
     const inputComprobanteRef = useRef<HTMLInputElement | null>(null);
+    const inputDniRef = useRef<HTMLInputElement | null>(null);
 
     const [paso, setPaso] = useState<1 | 2 | 3>(1);
 
@@ -182,6 +196,11 @@ export default function FormularioInscripcion({
         ? cantidadTickets
         : 1;
 
+    const limiteMaxTicketsTitular =
+        premio.maxTicketsPorPersona > 0
+            ? Math.min(100, premio.maxTicketsPorPersona)
+            : 100;
+
     const calculoPrecio = calcularPrecioConReferidos({
         esDePago: premio.esDePago,
         precioBase: premio.precioTicket,
@@ -194,7 +213,22 @@ export default function FormularioInscripcion({
         cantidadReferidosEnLote: premio.permiteInscripcionGrupal
             ? referidosLote.length
             : 0,
+        usaDescuentoCantidad: premio.usaDescuentoCantidad,
+        escalaDescuentoCantidad: premio.escalaDescuentoCantidad || [],
     });
+
+    // Enfocar automáticamente el campo DNI al venir del botón gratuito
+    useEffect(() => {
+        if (!enfocarDniInicial) return;
+        const timer = setTimeout(() => {
+            inputDniRef.current?.scrollIntoView({
+                behavior: "smooth",
+                block: "center",
+            });
+            inputDniRef.current?.focus();
+        }, 250);
+        return () => clearTimeout(timer);
+    }, [enfocarDniInicial]);
 
     useEffect(() => {
         if (premio.usaReferidos && codigoReferidoInicial.trim().length >= 3) {
@@ -281,6 +315,7 @@ export default function FormularioInscripcion({
         setWhatsapp("");
         setReferidosLote([]);
         setError(null);
+        setTimeout(() => inputDniRef.current?.focus(), 60);
     };
 
     // --- Gestión de amigos / referidos en el mismo pago ---
@@ -422,7 +457,9 @@ export default function FormularioInscripcion({
                 const wspRef = ref.whatsapp.replace(/\D/g, "");
 
                 if (dniRef.length < 8 || dniRef.length > 12) {
-                    setError(`Referido #${i + 1}: ingresa un DNI válido (8 a 12 dígitos).`);
+                    setError(
+                        `Referido #${i + 1}: ingresa un DNI válido (8 a 12 dígitos).`
+                    );
                     return false;
                 }
                 if (dnisUsados.has(dniRef)) {
@@ -655,8 +692,36 @@ export default function FormularioInscripcion({
         .filter(Boolean)
         .join("\n\n");
 
+    const tramosDescuentoCantidad =
+        premio.esDePago && premio.usaDescuentoCantidad
+            ? (premio.escalaDescuentoCantidad || []).filter(
+                (t) => t.minTickets <= limiteMaxTicketsTitular
+            )
+            : [];
+
+    const mostrarResumenEconomico =
+        premio.esDePago &&
+        (premio.usaEscalaPrecios ||
+            premio.usaDescuentoCantidad ||
+            referidosLote.length > 0 ||
+            cantidadTitularEfectiva > 1);
+
     return (
         <div className="rounded-3xl border border-slate-800 bg-slate-900/70 p-6 shadow-2xl">
+            {/* Banner de acceso rápido en premios gratuitos */}
+            {paso === 1 && !premio.esDePago && (
+                <div className="mb-5 flex items-start gap-2.5 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-3.5 text-xs text-emerald-100">
+                    <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+                    <div>
+                        <strong className="block text-emerald-300">
+                            Participación 100% Gratuita
+                        </strong>
+                        Ingresa tu número de DNI abajo y presiona{" "}
+                        <strong>Verificar DNI</strong> para obtener tu ticket al instante.
+                    </div>
+                </div>
+            )}
+
             {/* Indicador de pasos */}
             {paso !== 3 && (
                 <div className="mb-6 flex items-center gap-2 text-xs font-bold">
@@ -664,7 +729,7 @@ export default function FormularioInscripcion({
                         className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-slate-950"
                         style={{ backgroundColor: colorPrimario }}
                     >
-                        1. Datos y Grupo
+                        1. Datos y Tickets
                     </span>
                     {premio.esDePago && (
                         <>
@@ -674,7 +739,9 @@ export default function FormularioInscripcion({
                                         ? "text-slate-950"
                                         : "border border-slate-800 bg-slate-950 text-slate-400"
                                     }`}
-                                style={paso === 2 ? { backgroundColor: colorPrimario } : undefined}
+                                style={
+                                    paso === 2 ? { backgroundColor: colorPrimario } : undefined
+                                }
                             >
                                 2. Yape / QR y Captura
                             </span>
@@ -695,14 +762,19 @@ export default function FormularioInscripcion({
       ========================================= */}
             {paso === 1 && (
                 <form onSubmit={handleContinuarPaso1} className="space-y-5">
-                    {/* DNI con verificación local (sin SUNAT) */}
+                    {/* DNI con verificación local */}
                     <div className="space-y-2">
-                        <label className="block text-xs font-bold uppercase tracking-wider text-slate-300">
+                        <label
+                            htmlFor="dni-input"
+                            className="block text-xs font-bold uppercase tracking-wider text-slate-300"
+                        >
                             Número de DNI (Titular) *
                         </label>
                         <div className="flex gap-2">
                             <div className="relative flex-1">
                                 <input
+                                    id="dni-input"
+                                    ref={inputDniRef}
                                     type="text"
                                     inputMode="numeric"
                                     maxLength={12}
@@ -713,6 +785,12 @@ export default function FormularioInscripcion({
                                         setDni(soloDigitos);
                                         if (dniConsultado && !esUsuarioExistente) {
                                             setDniConsultado(false);
+                                        }
+                                    }}
+                                    onKeyDown={(e) => {
+                                        if (e.key === "Enter" && !dniConsultado && dni.length >= 8) {
+                                            e.preventDefault();
+                                            consultarDni();
                                         }
                                     }}
                                     placeholder="Ingresa tu DNI (8 dígitos)"
@@ -844,67 +922,126 @@ export default function FormularioInscripcion({
                                 />
                             </div>
 
-                            {/* Selector de tickets propios del titular */}
+                            {/* Selector de tickets propios + Descuento por cantidad (sin referidos) */}
                             {premio.permitirMultiplesTickets && (
-                                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-950/70 p-4">
-                                    <div>
-                                        <p className="text-xs font-bold text-white">
-                                            Tus tickets personales (Titular)
-                                        </p>
-                                        <p className="text-[11px] text-slate-400">
-                                            {premio.esDePago ? (
-                                                <>
-                                                    {calculoPrecio.precioUnitarioTitular <
-                                                        premio.precioTicket ? (
-                                                        <>
-                                                            <span className="mr-1.5 line-through text-slate-500">
-                                                                S/ {premio.precioTicket.toFixed(2)}
+                                <div className="space-y-3 rounded-2xl border border-slate-800 bg-slate-950/70 p-4">
+                                    <div className="flex flex-wrap items-center justify-between gap-3">
+                                        <div>
+                                            <p className="text-xs font-bold text-white">
+                                                Tus tickets personales (Titular)
+                                            </p>
+                                            <p className="text-[11px] text-slate-400">
+                                                {premio.esDePago ? (
+                                                    <>
+                                                        {calculoPrecio.tipoDescuentoTitular === "CANTIDAD" ? (
+                                                            <span className="font-bold text-emerald-300">
+                                                                Descuento por cantidad: -S/{" "}
+                                                                {calculoPrecio.descuentoCantidadSoles.toFixed(2)}
                                                             </span>
-                                                            <strong className="text-emerald-300">
-                                                                S/{" "}
-                                                                {calculoPrecio.precioUnitarioTitular.toFixed(2)}{" "}
-                                                                c/u
-                                                            </strong>
-                                                        </>
-                                                    ) : (
-                                                        `S/ ${calculoPrecio.precioUnitarioTitular.toFixed(2)} por ticket`
-                                                    )}
-                                                </>
-                                            ) : (
-                                                "Participación gratuita"
-                                            )}
-                                        </p>
+                                                        ) : calculoPrecio.precioUnitarioTitular <
+                                                            premio.precioTicket ? (
+                                                            <>
+                                                                <span className="mr-1.5 text-slate-500 line-through">
+                                                                    S/ {premio.precioTicket.toFixed(2)}
+                                                                </span>
+                                                                <strong className="text-emerald-300">
+                                                                    S/{" "}
+                                                                    {calculoPrecio.precioUnitarioTitular.toFixed(
+                                                                        2
+                                                                    )}{" "}
+                                                                    c/u
+                                                                </strong>
+                                                            </>
+                                                        ) : (
+                                                            `S/ ${premio.precioTicket.toFixed(2)} por ticket`
+                                                        )}
+                                                    </>
+                                                ) : (
+                                                    "Participación gratuita"
+                                                )}
+                                            </p>
+                                        </div>
+
+                                        <div className="flex items-center gap-3">
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    setCantidadTickets((c) => Math.max(1, c - 1))
+                                                }
+                                                className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-700 bg-slate-900 text-lg font-bold text-white hover:bg-slate-800"
+                                            >
+                                                -
+                                            </button>
+                                            <span className="w-10 text-center font-mono text-lg font-extrabold text-white">
+                                                {cantidadTickets}
+                                            </span>
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    setCantidadTickets((c) =>
+                                                        Math.min(limiteMaxTicketsTitular, c + 1)
+                                                    )
+                                                }
+                                                className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-700 bg-slate-900 text-lg font-bold text-white hover:bg-slate-800"
+                                            >
+                                                +
+                                            </button>
+                                        </div>
                                     </div>
 
-                                    <div className="flex items-center gap-3">
-                                        <button
-                                            type="button"
-                                            onClick={() =>
-                                                setCantidadTickets((c) => Math.max(1, c - 1))
-                                            }
-                                            className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-700 bg-slate-900 text-lg font-bold text-white hover:bg-slate-800"
-                                        >
-                                            -
-                                        </button>
-                                        <span className="w-8 text-center font-mono text-lg font-extrabold text-white">
-                                            {cantidadTickets}
-                                        </span>
-                                        <button
-                                            type="button"
-                                            onClick={() =>
-                                                setCantidadTickets((c) => {
-                                                    const limite =
-                                                        premio.maxTicketsPorPersona > 0
-                                                            ? Math.min(50, premio.maxTicketsPorPersona)
-                                                            : 50;
-                                                    return Math.min(limite, c + 1);
-                                                })
-                                            }
-                                            className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-700 bg-slate-900 text-lg font-bold text-white hover:bg-slate-800"
-                                        >
-                                            +
-                                        </button>
-                                    </div>
+                                    {/* Botones rápidos de paquetes con descuento por cantidad */}
+                                    {tramosDescuentoCantidad.length > 0 && (
+                                        <div className="space-y-2 border-t border-slate-800/80 pt-3">
+                                            <p className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-300">
+                                                <Tag className="h-3.5 w-3.5 shrink-0" />
+                                                Ahorra llevando más tickets (sin referidos):
+                                            </p>
+
+                                            <div className="flex flex-wrap gap-1.5">
+                                                {tramosDescuentoCantidad.map((tramo) => {
+                                                    const activo =
+                                                        calculoPrecio.tramoCantidadAplicado?.minTickets ===
+                                                        tramo.minTickets;
+                                                    return (
+                                                        <button
+                                                            key={tramo.minTickets}
+                                                            type="button"
+                                                            onClick={() =>
+                                                                setCantidadTickets(tramo.minTickets)
+                                                            }
+                                                            className={`rounded-xl border px-2.5 py-1.5 text-[11px] font-extrabold transition ${activo
+                                                                    ? "border-emerald-400 bg-emerald-500 text-slate-950 shadow"
+                                                                    : "border-emerald-500/30 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20"
+                                                                }`}
+                                                        >
+                                                            {tramo.minTickets} tk • -S/ {tramo.descuentoSoles}
+                                                        </button>
+                                                    );
+                                                })}
+                                            </div>
+
+                                            {calculoPrecio.siguienteTramoCantidad && (
+                                                <p className="text-[11px] text-amber-300">
+                                                    ¡Agrega{" "}
+                                                    <strong>
+                                                        {calculoPrecio.faltanTicketsSiguienteTramo} ticket
+                                                        {calculoPrecio.faltanTicketsSiguienteTramo === 1
+                                                            ? ""
+                                                            : "s"}{" "}
+                                                        más
+                                                    </strong>{" "}
+                                                    y baja{" "}
+                                                    <strong className="text-emerald-300">
+                                                        S/{" "}
+                                                        {calculoPrecio.siguienteTramoCantidad.descuentoSoles.toFixed(
+                                                            2
+                                                        )}
+                                                    </strong>{" "}
+                                                    a tu total!
+                                                </p>
+                                            )}
+                                        </div>
+                                    )}
                                 </div>
                             )}
 
@@ -937,7 +1074,7 @@ export default function FormularioInscripcion({
                                         </button>
                                     </div>
 
-                                    {/* Aviso motivador del siguiente tramo de descuento */}
+                                    {/* Aviso motivador del siguiente tramo de descuento por referidos */}
                                     {premio.esDePago &&
                                         premio.usaEscalaPrecios &&
                                         calculoPrecio.siguienteTramo && (
@@ -1098,68 +1235,94 @@ export default function FormularioInscripcion({
                             )}
 
                             {/* Resumen económico en vivo (cuando el premio es de pago) */}
-                            {premio.esDePago &&
-                                (premio.usaEscalaPrecios || referidosLote.length > 0) && (
-                                    <div className="space-y-2 rounded-2xl border border-slate-800 bg-slate-950 p-4 text-xs">
-                                        <div className="flex items-center justify-between text-slate-300">
-                                            <span>
-                                                Titular ({cantidadTitularEfectiva} ticket
-                                                {cantidadTitularEfectiva > 1 ? "s" : ""} × S/{" "}
-                                                {calculoPrecio.precioUnitarioTitular.toFixed(2)})
-                                            </span>
-                                            <strong className="font-mono text-white">
-                                                S/ {calculoPrecio.subtotalTitular.toFixed(2)}
-                                            </strong>
-                                        </div>
+                            {mostrarResumenEconomico && (
+                                <div className="space-y-2 rounded-2xl border border-slate-800 bg-slate-950 p-4 text-xs">
+                                    <div className="flex items-center justify-between text-slate-300">
+                                        <span>
+                                            Titular ({cantidadTitularEfectiva} ticket
+                                            {cantidadTitularEfectiva > 1 ? "s" : ""} × S/{" "}
+                                            {premio.precioTicket.toFixed(2)})
+                                        </span>
+                                        <strong className="font-mono text-white">
+                                            S/ {(premio.precioTicket * cantidadTitularEfectiva).toFixed(2)}
+                                        </strong>
+                                    </div>
 
-                                        {referidosLote.length > 0 && (
-                                            <div className="flex items-center justify-between text-slate-300">
-                                                <span>
-                                                    Referidos ({referidosLote.length} amigo
-                                                    {referidosLote.length > 1 ? "s" : ""} × S/{" "}
-                                                    {calculoPrecio.precioUnitarioReferido.toFixed(2)})
+                                    {calculoPrecio.tipoDescuentoTitular === "CANTIDAD" &&
+                                        calculoPrecio.descuentoCantidadSoles > 0 && (
+                                            <div className="flex items-center justify-between text-emerald-300">
+                                                <span className="inline-flex items-center gap-1 font-semibold">
+                                                    <Tag className="h-3.5 w-3.5" />
+                                                    Descuento por cantidad (
+                                                    {calculoPrecio.tramoCantidadAplicado?.minTickets}+ tk)
                                                 </span>
-                                                <strong className="font-mono text-white">
-                                                    S/ {calculoPrecio.subtotalReferidos.toFixed(2)}
+                                                <strong className="font-mono">
+                                                    -S/ {calculoPrecio.descuentoCantidadSoles.toFixed(2)}
                                                 </strong>
                                             </div>
                                         )}
 
-                                        <div className="flex items-center justify-between border-t border-slate-800 pt-2.5">
-                                            <div>
-                                                <span className="text-sm font-extrabold text-white">
-                                                    Total a pagar ({calculoPrecio.totalTicketsLote} tk)
+                                    {calculoPrecio.tipoDescuentoTitular === "REFERIDOS" &&
+                                        calculoPrecio.subtotalTitular <
+                                        premio.precioTicket * cantidadTitularEfectiva && (
+                                            <div className="flex items-center justify-between text-sky-300">
+                                                <span className="font-semibold">
+                                                    Tarifa por referidos (titular)
                                                 </span>
-                                                {calculoPrecio.ahorroTotal > 0 && (
-                                                    <p className="text-[11px] font-bold text-emerald-400">
-                                                        ¡Ahorras S/ {calculoPrecio.ahorroTotal.toFixed(2)}!
-                                                    </p>
-                                                )}
+                                                <strong className="font-mono">
+                                                    S/ {calculoPrecio.subtotalTitular.toFixed(2)}
+                                                </strong>
                                             </div>
+                                        )}
 
-                                            <div className="text-right">
-                                                {calculoPrecio.ahorroTotal > 0 && (
-                                                    <span className="mr-2 font-mono text-xs text-slate-500 line-through">
-                                                        S/ {calculoPrecio.totalSinDescuento.toFixed(2)}
-                                                    </span>
-                                                )}
-                                                <span
-                                                    className="font-mono text-xl font-black"
-                                                    style={{ color: colorPrimario }}
-                                                >
-                                                    S/ {calculoPrecio.totalAPagar.toFixed(2)}
-                                                </span>
-                                            </div>
+                                    {referidosLote.length > 0 && (
+                                        <div className="flex items-center justify-between text-slate-300">
+                                            <span>
+                                                Referidos ({referidosLote.length} amigo
+                                                {referidosLote.length > 1 ? "s" : ""} × S/{" "}
+                                                {calculoPrecio.precioUnitarioReferido.toFixed(2)})
+                                            </span>
+                                            <strong className="font-mono text-white">
+                                                S/ {calculoPrecio.subtotalReferidos.toFixed(2)}
+                                            </strong>
+                                        </div>
+                                    )}
+
+                                    <div className="flex items-center justify-between border-t border-slate-800 pt-2.5">
+                                        <div>
+                                            <span className="text-sm font-extrabold text-white">
+                                                Total a pagar ({calculoPrecio.totalTicketsLote} tk)
+                                            </span>
+                                            {calculoPrecio.ahorroTotal > 0 && (
+                                                <p className="text-[11px] font-bold text-emerald-400">
+                                                    ¡Ahorras S/ {calculoPrecio.ahorroTotal.toFixed(2)}!
+                                                </p>
+                                            )}
                                         </div>
 
-                                        {calculoPrecio.topeMinimoAplicado && (
-                                            <p className="text-[10px] text-slate-400">
-                                                * Aplicado tope mínimo configurado de S/{" "}
-                                                {premio.precioMinimoTicket.toFixed(2)} por ticket.
-                                            </p>
-                                        )}
+                                        <div className="text-right">
+                                            {calculoPrecio.ahorroTotal > 0 && (
+                                                <span className="mr-2 font-mono text-xs text-slate-500 line-through">
+                                                    S/ {calculoPrecio.totalSinDescuento.toFixed(2)}
+                                                </span>
+                                            )}
+                                            <span
+                                                className="font-mono text-xl font-black"
+                                                style={{ color: colorPrimario }}
+                                            >
+                                                S/ {calculoPrecio.totalAPagar.toFixed(2)}
+                                            </span>
+                                        </div>
                                     </div>
-                                )}
+
+                                    {calculoPrecio.topeMinimoAplicado && (
+                                        <p className="text-[10px] text-slate-400">
+                                            • Aplicado tope mínimo configurado de S/{" "}
+                                            {premio.precioMinimoTicket.toFixed(2)} por ticket.
+                                        </p>
+                                    )}
+                                </div>
+                            )}
 
                             {/* Campo de Código de Referido externo */}
                             {premio.usaReferidos && (
@@ -1257,7 +1420,8 @@ export default function FormularioInscripcion({
                                     </>
                                 ) : premio.esDePago ? (
                                     <>
-                                        Continuar al Pago (S/ {calculoPrecio.totalAPagar.toFixed(2)})
+                                        Continuar al Pago (S/ {calculoPrecio.totalAPagar.toFixed(2)}
+                                        )
                                         <ArrowRight className="h-4 w-4" />
                                     </>
                                 ) : (
@@ -1289,7 +1453,7 @@ export default function FormularioInscripcion({
                                     {calculoPrecio.totalTicketsLote} ticket
                                     {calculoPrecio.totalTicketsLote > 1 ? "s" : ""})
                                 </p>
-                                <div className="flex items-baseline gap-2">
+                                <div className="flex flex-wrap items-baseline gap-2">
                                     <p className="text-2xl font-black text-amber-300">
                                         S/ {calculoPrecio.totalAPagar.toFixed(2)}
                                     </p>
@@ -1299,6 +1463,14 @@ export default function FormularioInscripcion({
                                         </span>
                                     )}
                                 </div>
+                                {calculoPrecio.tipoDescuentoTitular === "CANTIDAD" &&
+                                    calculoPrecio.descuentoCantidadSoles > 0 && (
+                                        <p className="mt-1 text-[11px] font-semibold text-emerald-300">
+                                            Incluye descuento por cantidad (-S/{" "}
+                                            {calculoPrecio.descuentoCantidadSoles.toFixed(2)} por{" "}
+                                            {cantidadTitularEfectiva} tickets).
+                                        </p>
+                                    )}
                             </div>
 
                             <button
@@ -1500,8 +1672,8 @@ export default function FormularioInscripcion({
                                         Toca aquí para subir tu captura
                                     </p>
                                     <p className="mt-1 text-xs text-slate-400">
-                                        PNG, JPG o WEBP (se comprime automáticamente a KB conservando
-                                        nitidez)
+                                        PNG, JPG o WEBP (se comprime automáticamente a KB
+                                        conservando nitidez)
                                     </p>
                                 </>
                             )}
@@ -1571,7 +1743,8 @@ export default function FormularioInscripcion({
                     {resultadoFinal.referidosRegistrados.length > 0 && (
                         <div className="space-y-2.5 rounded-2xl border border-sky-500/30 bg-sky-500/10 p-4 text-left">
                             <p className="text-xs font-extrabold uppercase tracking-wider text-sky-300">
-                                Referidos incluidos ({resultadoFinal.referidosRegistrados.length})
+                                Referidos incluidos ({resultadoFinal.referidosRegistrados.length}
+                                )
                             </p>
                             <div className="space-y-2">
                                 {resultadoFinal.referidosRegistrados.map((ref) => (

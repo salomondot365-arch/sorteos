@@ -4,10 +4,14 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { obtenerUsuarioActual, tienePermiso } from "@/lib/permisos";
 import { generarSlug } from "@/lib/tickets-format";
-import { normalizarEscalaPrecios } from "@/lib/precios-referidos";
+import {
+    normalizarDescuentoCantidad,
+    normalizarEscalaPrecios,
+} from "@/lib/precios-referidos";
 import {
     premioBodySchema,
     serializarPremioAdmin,
+    validarYNormalizarCanalSorteo,
 } from "@/lib/premios-admin";
 
 export async function GET() {
@@ -72,6 +76,7 @@ export async function POST(request: Request) {
         }
 
         const data = validacion.data;
+        const esProximamente = data.estado === "PROXIMAMENTE";
         const slugBase = generarSlug(data.slug || data.titulo);
 
         if (!slugBase) {
@@ -81,8 +86,32 @@ export async function POST(request: Request) {
             );
         }
 
-        const fechaInicioDate = new Date(data.fechaInicio);
-        const fechaSorteoDate = new Date(data.fechaSorteo);
+        const canalCheck = validarYNormalizarCanalSorteo(
+            data.canalSorteoNombre,
+            data.canalSorteoUrl
+        );
+        if (!canalCheck.ok) {
+            return NextResponse.json({ error: canalCheck.error }, { status: 400 });
+        }
+
+        // Fechas: en PROXIMAMENTE son opcionales (se usa fecha temporal futura interna)
+        const ahora = new Date();
+        const fechaSorteoTemporal = new Date(
+            ahora.getTime() + 180 * 24 * 60 * 60 * 1000
+        );
+
+        const fechaInicioDate = data.fechaInicio
+            ? new Date(data.fechaInicio)
+            : esProximamente
+                ? ahora
+                : new Date("invalid");
+
+        const fechaSorteoDate = data.fechaSorteo
+            ? new Date(data.fechaSorteo)
+            : esProximamente
+                ? fechaSorteoTemporal
+                : new Date("invalid");
+
         const fechaEntregaDate = data.fechaEntrega
             ? new Date(data.fechaEntrega)
             : null;
@@ -92,7 +121,7 @@ export async function POST(request: Request) {
             Number.isNaN(fechaSorteoDate.getTime())
         ) {
             return NextResponse.json(
-                { error: "Las fechas de inicio o sorteo no son válidas." },
+                { error: "Las fechas de inicio y sorteo son obligatorias." },
                 { status: 400 }
             );
         }
@@ -104,7 +133,28 @@ export async function POST(request: Request) {
             );
         }
 
-        if (data.esDePago && data.precioTicket <= 0) {
+        // Serie de ticket: opcional en PROXIMAMENTE, obligatoria en otros estados
+        const serieLimpia = (data.serieTicket || "").trim().toUpperCase();
+        const serieFinal = serieLimpia || (esProximamente ? "PRX" : "");
+
+        if (!serieFinal) {
+            return NextResponse.json(
+                { error: "La serie del ticket es obligatoria (ej: E001)." },
+                { status: 400 }
+            );
+        }
+
+        if (!/^[A-Z0-9]+$/.test(serieFinal)) {
+            return NextResponse.json(
+                {
+                    error:
+                        "La serie del ticket solo puede contener letras y números sin espacios.",
+                },
+                { status: 400 }
+            );
+        }
+
+        if (!esProximamente && data.esDePago && data.precioTicket <= 0) {
             return NextResponse.json(
                 {
                     error:
@@ -117,6 +167,13 @@ export async function POST(request: Request) {
         const escalaNormalizada = normalizarEscalaPrecios(data.escalaPrecios);
         const escalaJson = (
             data.esDePago && data.usaEscalaPrecios ? escalaNormalizada : []
+        ) as unknown as Prisma.InputJsonValue;
+
+        const descuentoCantNormalizado = normalizarDescuentoCantidad(
+            data.escalaDescuentoCantidad
+        );
+        const descuentoCantJson = (
+            data.esDePago && data.usaDescuentoCantidad ? descuentoCantNormalizado : []
         ) as unknown as Prisma.InputJsonValue;
 
         let slugFinal = slugBase;
@@ -145,11 +202,15 @@ export async function POST(request: Request) {
                 fechaInicio: fechaInicioDate,
                 fechaSorteo: fechaSorteoDate,
                 fechaEntrega: fechaEntregaDate,
+                canalSorteoNombre: canalCheck.nombre,
+                canalSorteoUrl: canalCheck.url,
                 esDePago: data.esDePago,
                 precioTicket: data.esDePago ? data.precioTicket : 0,
                 permitirMultiplesTickets: data.permitirMultiplesTickets,
                 maxTicketsTotal: data.maxTicketsTotal || null,
                 maxTicketsPorPersona: data.maxTicketsPorPersona,
+                usaDescuentoCantidad: data.esDePago ? data.usaDescuentoCantidad : false,
+                escalaDescuentoCantidad: descuentoCantJson,
                 usaReferidos: data.usaReferidos,
                 metaReferidos: data.metaReferidos,
                 incluyePropioEnMeta: data.incluyePropioEnMeta,
@@ -169,7 +230,7 @@ export async function POST(request: Request) {
                     data.esDePago && data.usaEscalaPrecios ? data.precioMinimoTicket : 0,
                 descuentoAplicaATitular: data.descuentoAplicaATitular,
                 permiteInscripcionGrupal: data.permiteInscripcionGrupal,
-                serieTicket: data.serieTicket.toUpperCase(),
+                serieTicket: serieFinal,
                 separadorTicket: data.separadorTicket,
                 longitudCorrelativo: data.longitudCorrelativo,
                 terminosEspecificos: data.terminosEspecificos || null,
@@ -199,7 +260,9 @@ export async function POST(request: Request) {
 
         return NextResponse.json(
             {
-                mensaje: "Premio creado correctamente.",
+                mensaje: esProximamente
+                    ? "Premio publicado en modo PRÓXIMAMENTE."
+                    : "Premio creado correctamente.",
                 premio: serializarPremioAdmin(nuevo),
             },
             { status: 201 }

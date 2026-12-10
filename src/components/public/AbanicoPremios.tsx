@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type TouchEvent } from "react";
 import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
-import type { TipoAnimacion } from "@prisma/client";
+import type { EstadoPremio, TipoAnimacion } from "@prisma/client";
 import {
     ChevronLeft,
     ChevronRight,
@@ -14,8 +14,14 @@ import {
     TrendingDown,
     ArrowUpRight,
     Hand,
+    Calendar,
+    Tv,
+    ExternalLink,
+    Tag,
+    IdCard,
 } from "lucide-react";
 import AnimacionImagen from "@/components/public/AnimacionImagen";
+import type { TramoDescuentoCantidad } from "@/lib/precios-referidos";
 
 export interface PremioAbanicoItem {
     id: string;
@@ -24,11 +30,16 @@ export interface PremioAbanicoItem {
     subtitulo?: string | null;
     imagenPrincipalUrl: string;
     animacionImagen?: TipoAnimacion;
+    estado?: EstadoPremio;
     esDePago: boolean;
     precioTicket: number;
     fechaSorteo: string;
+    canalSorteoNombre?: string | null;
+    canalSorteoUrl?: string | null;
     serieTicket?: string;
     destacado?: boolean;
+    usaDescuentoCantidad?: boolean;
+    escalaDescuentoCantidad?: TramoDescuentoCantidad[];
     usaReferidos?: boolean;
     usaEscalaPrecios?: boolean;
     precioMinimoTicket?: number;
@@ -37,6 +48,16 @@ export interface PremioAbanicoItem {
 interface AbanicoPremiosProps {
     premios: PremioAbanicoItem[];
     colorPrimario: string;
+}
+
+function formatearFechaHoraCarta(iso: string): string {
+    return new Intl.DateTimeFormat("es-PE", {
+        day: "2-digit",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: true,
+    }).format(new Date(iso));
 }
 
 function calcularTextoDiasFaltantes(
@@ -59,7 +80,7 @@ function calcularTextoDiasFaltantes(
 
     if (dias === 0) {
         return {
-            etiqueta: horas <= 1 ? "¡Falta menos de 1h!" : `¡Faltan ${horas}h!`,
+            etiqueta: horas <= 1 ? "¡Menos de 1h!" : `¡Faltan ${horas}h!`,
             urgente: true,
         };
     }
@@ -133,6 +154,13 @@ export default function AbanicoPremios({
         return null;
     }
 
+    const obtenerUrlDestino = (premio: PremioAbanicoItem) => {
+        if (premio.estado !== "PROXIMAMENTE" && !premio.esDePago) {
+            return `/premios/${premio.slug}?ir=dni#dni-input`;
+        }
+        return `/premios/${premio.slug}`;
+    };
+
     const irAnterior = () => {
         if (cartaAbriendoId || total <= 1) return;
         setIndiceActivo((prev) => (prev - 1 + total) % total);
@@ -146,8 +174,9 @@ export default function AbanicoPremios({
     const abrirPremioConAnimacion = (premio: PremioAbanicoItem) => {
         if (cartaAbriendoId) return;
         setCartaAbriendoId(premio.id);
+        const destino = obtenerUrlDestino(premio);
         setTimeout(() => {
-            router.push(`/premios/${premio.slug}`);
+            router.push(destino);
         }, 440);
     };
 
@@ -183,14 +212,15 @@ export default function AbanicoPremios({
         touchEndX.current = null;
     };
 
+    const esCentralProx = premioCentral.estado === "PROXIMAMENTE";
     const infoTiempoCentral = calcularTextoDiasFaltantes(
         premioCentral.fechaSorteo,
         ahoraMs
     );
 
     return (
-        <section className="relative overflow-hidden border-b border-slate-800/80 bg-gradient-to-b from-slate-950 via-[#0b1120] to-[#090d16] pb-12 pt-8 sm:pb-14 sm:pt-10">
-            {/* Halo de luz detrás del abanico */}
+        <section className="relative overflow-hidden bg-[#090d16] pb-12 pt-8 sm:pb-14 sm:pt-10">
+            {/* Halo de luz suave sin cortes ni líneas */}
             <div
                 className="pointer-events-none absolute left-1/2 top-1/2 h-[340px] w-[340px] -translate-x-1/2 -translate-y-1/2 rounded-full opacity-20 blur-[110px] sm:h-[440px] sm:w-[440px]"
                 style={{ backgroundColor: colorPrimario }}
@@ -223,7 +253,7 @@ export default function AbanicoPremios({
                     onTouchStart={handleTouchStart}
                     onTouchMove={handleTouchMove}
                     onTouchEnd={handleTouchEnd}
-                    className="relative mx-auto flex h-[395px] w-full max-w-4xl select-none items-center justify-center sm:h-[455px]"
+                    className="relative mx-auto flex h-[420px] w-full max-w-4xl select-none items-center justify-center sm:h-[475px]"
                     style={{ perspective: "1200px" }}
                 >
                     {/* Botón Izquierda */}
@@ -249,8 +279,9 @@ export default function AbanicoPremios({
                             const estaAbriendoEsta = cartaAbriendoId === premio.id;
                             const otraAbriendo =
                                 Boolean(cartaAbriendoId) && !estaAbriendoEsta;
+                            const esProx = premio.estado === "PROXIMAMENTE";
 
-                            const pasoX = esMovil ? 68 : 118;
+                            const pasoX = esMovil ? 68 : 122;
                             const xBase =
                                 offset === 0
                                     ? 0
@@ -268,8 +299,22 @@ export default function AbanicoPremios({
                                 ahoraMs
                             );
 
-                            const precioMostrar =
-                                premio.esDePago &&
+                            const maxDescCant =
+                                !esProx &&
+                                    premio.esDePago &&
+                                    premio.usaDescuentoCantidad &&
+                                    premio.escalaDescuentoCantidad &&
+                                    premio.escalaDescuentoCantidad.length > 0
+                                    ? Math.max(
+                                        ...premio.escalaDescuentoCantidad.map(
+                                            (t) => t.descuentoSoles
+                                        )
+                                    )
+                                    : 0;
+
+                            const precioMostrar = esProx
+                                ? "PRÓXIMAMENTE"
+                                : premio.esDePago &&
                                     premio.usaEscalaPrecios &&
                                     premio.precioMinimoTicket &&
                                     premio.precioMinimoTicket > 0 &&
@@ -278,6 +323,8 @@ export default function AbanicoPremios({
                                     : premio.esDePago
                                         ? `S/ ${premio.precioTicket.toFixed(2)}`
                                         : "GRATIS";
+
+                            const colorBordeActivo = esProx ? "#a855f7" : colorPrimario;
 
                             return (
                                 <motion.div
@@ -336,53 +383,60 @@ export default function AbanicoPremios({
                                         pointerEvents: visible ? "auto" : "none",
                                         transformOrigin: "center bottom",
                                     }}
-                                    className="absolute w-[238px] cursor-pointer sm:w-[272px]"
+                                    className="absolute w-[246px] cursor-pointer sm:w-[280px]"
                                 >
                                     <div
-                                        className={`relative flex h-[345px] flex-col justify-between overflow-hidden rounded-[26px] border-2 bg-gradient-to-b from-slate-900 via-slate-950 to-[#060911] p-3.5 shadow-[0_24px_55px_rgba(0,0,0,0.75)] transition-colors sm:h-[390px] sm:p-4 ${esCentral || estaAbriendoEsta
+                                        className={`relative flex h-[375px] flex-col justify-between overflow-hidden rounded-[26px] border-2 bg-gradient-to-b from-slate-900 via-slate-950 to-[#060911] p-3.5 shadow-[0_24px_55px_rgba(0,0,0,0.75)] transition-colors sm:h-[415px] sm:p-4 ${esCentral || estaAbriendoEsta
                                                 ? "ring-4 ring-amber-400/20"
                                                 : "border-slate-700/80"
                                             }`}
                                         style={
                                             esCentral || estaAbriendoEsta
-                                                ? { borderColor: colorPrimario }
+                                                ? { borderColor: colorBordeActivo }
                                                 : undefined
                                         }
                                     >
                                         <div className="pointer-events-none absolute inset-2 rounded-[20px] border border-white/10" />
 
-                                        {/* Esquina superior + días faltantes */}
+                                        {/* Esquina superior + días faltantes o Próximamente */}
                                         <div className="relative z-10 flex items-start justify-between gap-2">
                                             <div className="flex flex-col items-start">
                                                 <span
                                                     className="font-mono text-xs font-black tracking-wider"
-                                                    style={{ color: colorPrimario }}
+                                                    style={{ color: colorBordeActivo }}
                                                 >
                                                     #{String(idx + 1).padStart(2, "0")}
                                                 </span>
-                                                {premio.serieTicket && (
+                                                {!esProx && premio.serieTicket && (
                                                     <span className="font-mono text-[10px] font-semibold text-slate-400">
                                                         {premio.serieTicket}
                                                     </span>
                                                 )}
                                             </div>
 
-                                            <span
-                                                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-extrabold ${infoTiempo.urgente
-                                                        ? "border border-red-500/40 bg-red-500/20 text-red-300"
-                                                        : "border border-slate-700 bg-slate-800/90 text-slate-200"
-                                                    }`}
-                                            >
-                                                <Clock className="h-3 w-3 shrink-0" />
-                                                {infoTiempo.etiqueta}
-                                            </span>
+                                            {esProx ? (
+                                                <span className="inline-flex items-center gap-1 rounded-full border border-purple-400/50 bg-purple-500/20 px-2.5 py-1 text-[10px] font-extrabold uppercase text-purple-200">
+                                                    <Clock className="h-3 w-3 shrink-0" />
+                                                    Muy pronto
+                                                </span>
+                                            ) : (
+                                                <span
+                                                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-extrabold ${infoTiempo.urgente
+                                                            ? "border border-red-500/40 bg-red-500/20 text-red-300"
+                                                            : "border border-slate-700 bg-slate-800/90 text-slate-200"
+                                                        }`}
+                                                >
+                                                    <Clock className="h-3 w-3 shrink-0" />
+                                                    {infoTiempo.etiqueta}
+                                                </span>
+                                            )}
                                         </div>
 
                                         {/* Imagen PNG del premio */}
-                                        <div className="relative z-10 my-2 flex flex-1 items-center justify-center overflow-hidden px-1">
+                                        <div className="relative z-10 my-1.5 flex flex-1 items-center justify-center overflow-hidden px-1">
                                             <div
-                                                className="pointer-events-none absolute h-32 w-32 rounded-full opacity-25 blur-2xl"
-                                                style={{ backgroundColor: colorPrimario }}
+                                                className="pointer-events-none absolute h-28 w-28 rounded-full opacity-25 blur-2xl"
+                                                style={{ backgroundColor: colorBordeActivo }}
                                             />
                                             <AnimacionImagen
                                                 src={premio.imagenPrincipalUrl}
@@ -392,32 +446,80 @@ export default function AbanicoPremios({
                                                         ? premio.animacionImagen || "FLOTAR"
                                                         : "NINGUNA"
                                                 }
-                                                className="relative z-10 max-h-40 w-full object-contain drop-shadow-[0_14px_24px_rgba(0,0,0,0.85)] sm:max-h-48"
+                                                className="relative z-10 max-h-36 w-full object-contain drop-shadow-[0_14px_24px_rgba(0,0,0,0.85)] sm:max-h-44"
                                             />
                                         </div>
 
-                                        {/* Datos inferiores */}
-                                        <div className="relative z-10 space-y-2.5 border-t border-slate-800/90 pt-2.5 text-center">
+                                        {/* Datos inferiores: título, fecha+hora, canal en 1 clic y precio */}
+                                        <div className="relative z-10 space-y-2 border-t border-slate-800/90 pt-2 text-center">
                                             <h3 className="line-clamp-2 text-sm font-black uppercase leading-tight text-white sm:text-base">
                                                 {premio.titulo}
                                             </h3>
 
+                                            {/* Fecha + hora exacta y canal de red social en 1 clic */}
+                                            {!esProx && (
+                                                <div className="flex flex-col items-center gap-1 text-[10px] text-slate-300">
+                                                    <span className="inline-flex items-center gap-1 font-semibold">
+                                                        <Calendar
+                                                            className="h-3 w-3 shrink-0"
+                                                            style={{ color: colorPrimario }}
+                                                        />
+                                                        {formatearFechaHoraCarta(premio.fechaSorteo)}
+                                                    </span>
+
+                                                    {premio.canalSorteoUrl ? (
+                                                        <a
+                                                            href={premio.canalSorteoUrl}
+                                                            target="_blank"
+                                                            rel="noopener noreferrer"
+                                                            onClick={(e) => e.stopPropagation()}
+                                                            className="inline-flex items-center gap-1 rounded-full border border-sky-500/40 bg-sky-500/15 px-2.5 py-0.5 text-[10px] font-bold text-sky-200 transition hover:bg-sky-500/30 hover:text-white"
+                                                        >
+                                                            <Tv className="h-3 w-3 shrink-0 text-sky-400" />
+                                                            {premio.canalSorteoNombre || "Ver en vivo"}
+                                                            <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+                                                        </a>
+                                                    ) : premio.canalSorteoNombre ? (
+                                                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-sky-300">
+                                                            <Tv className="h-3 w-3 shrink-0" />
+                                                            {premio.canalSorteoNombre}
+                                                        </span>
+                                                    ) : null}
+                                                </div>
+                                            )}
+
                                             <div className="flex flex-wrap items-center justify-center gap-1.5">
                                                 <span
-                                                    className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-black text-slate-950 shadow"
-                                                    style={{
-                                                        backgroundColor: premio.esDePago
-                                                            ? colorPrimario
-                                                            : "#34d399",
-                                                    }}
+                                                    className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-black shadow ${esProx
+                                                            ? "border border-purple-400/40 bg-purple-500/25 text-purple-100"
+                                                            : "text-slate-950"
+                                                        }`}
+                                                    style={
+                                                        !esProx
+                                                            ? {
+                                                                backgroundColor: premio.esDePago
+                                                                    ? colorPrimario
+                                                                    : "#34d399",
+                                                            }
+                                                            : undefined
+                                                    }
                                                 >
-                                                    {premio.usaEscalaPrecios && premio.esDePago && (
-                                                        <TrendingDown className="h-3 w-3" />
-                                                    )}
+                                                    {!esProx &&
+                                                        premio.usaEscalaPrecios &&
+                                                        premio.esDePago && (
+                                                            <TrendingDown className="h-3 w-3" />
+                                                        )}
                                                     {precioMostrar}
                                                 </span>
 
-                                                {premio.usaReferidos && (
+                                                {maxDescCant > 0 && (
+                                                    <span className="inline-flex items-center gap-0.5 rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2 py-1 text-[10px] font-bold text-emerald-300">
+                                                        <Tag className="h-2.5 w-2.5" />
+                                                        -S/ {maxDescCant}
+                                                    </span>
+                                                )}
+
+                                                {!esProx && premio.usaReferidos && (
                                                     <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2 py-1 text-[10px] font-bold text-emerald-300">
                                                         <Users className="h-3 w-3" />
                                                         Referidos
@@ -431,18 +533,28 @@ export default function AbanicoPremios({
                                                         : "text-slate-500"
                                                     }`}
                                             >
-                                                <Ticket
-                                                    className="h-3.5 w-3.5"
-                                                    style={{
-                                                        color: esCentral ? colorPrimario : undefined,
-                                                    }}
-                                                />
+                                                {esProx ? (
+                                                    <Clock className="h-3.5 w-3.5 text-purple-300" />
+                                                ) : !premio.esDePago ? (
+                                                    <IdCard className="h-3.5 w-3.5 text-emerald-400" />
+                                                ) : (
+                                                    <Ticket
+                                                        className="h-3.5 w-3.5"
+                                                        style={{
+                                                            color: esCentral ? colorPrimario : undefined,
+                                                        }}
+                                                    />
+                                                )}
                                                 <span>
                                                     {estaAbriendoEsta
                                                         ? "Abriendo premio..."
-                                                        : esCentral
-                                                            ? "Toca para participar"
-                                                            : "Ver esta carta"}
+                                                        : !esCentral
+                                                            ? "Ver esta carta"
+                                                            : esProx
+                                                                ? "Ver adelanto"
+                                                                : !premio.esDePago
+                                                                    ? "Participar gratis con DNI"
+                                                                    : "Toca para participar"}
                                                 </span>
                                                 {esCentral && !estaAbriendoEsta && (
                                                     <ArrowUpRight className="h-3.5 w-3.5" />
@@ -460,7 +572,7 @@ export default function AbanicoPremios({
                                                 >
                                                     <div
                                                         className="rounded-2xl px-4 py-2 text-xs font-black uppercase tracking-wider text-slate-950 shadow-2xl"
-                                                        style={{ backgroundColor: colorPrimario }}
+                                                        style={{ backgroundColor: colorBordeActivo }}
                                                     >
                                                         Ingresando...
                                                     </div>
@@ -512,17 +624,42 @@ export default function AbanicoPremios({
                         </div>
                     )}
 
-                    <button
-                        type="button"
-                        disabled={Boolean(cartaAbriendoId)}
-                        onClick={() => abrirPremioConAnimacion(premioCentral)}
-                        style={{ backgroundColor: colorPrimario }}
-                        className="inline-flex items-center gap-2 rounded-2xl px-6 py-3 text-xs font-black uppercase tracking-wider text-slate-950 shadow-xl transition hover:scale-[1.02] hover:brightness-110 disabled:opacity-60 sm:text-sm"
-                    >
-                        <Ticket className="h-4 w-4" />
-                        Participar en {premioCentral.titulo} ({infoTiempoCentral.etiqueta})
-                        <ArrowUpRight className="h-4 w-4" />
-                    </button>
+                    {esCentralProx ? (
+                        <button
+                            type="button"
+                            disabled={Boolean(cartaAbriendoId)}
+                            onClick={() => abrirPremioConAnimacion(premioCentral)}
+                            className="inline-flex items-center gap-2 rounded-2xl border border-purple-500/50 bg-purple-500/20 px-6 py-3 text-xs font-black uppercase tracking-wider text-purple-100 shadow-xl transition hover:bg-purple-500/30 disabled:opacity-60 sm:text-sm"
+                        >
+                            <Clock className="h-4 w-4" />
+                            Ver adelanto: {premioCentral.titulo} (Próximamente)
+                            <ArrowUpRight className="h-4 w-4" />
+                        </button>
+                    ) : !premioCentral.esDePago ? (
+                        <button
+                            type="button"
+                            disabled={Boolean(cartaAbriendoId)}
+                            onClick={() => abrirPremioConAnimacion(premioCentral)}
+                            className="inline-flex items-center gap-2 rounded-2xl bg-emerald-400 px-6 py-3 text-xs font-black uppercase tracking-wider text-slate-950 shadow-xl transition hover:scale-[1.02] hover:bg-emerald-300 disabled:opacity-60 sm:text-sm"
+                        >
+                            <IdCard className="h-4 w-4" />
+                            Participar gratis con mi DNI — {premioCentral.titulo}
+                            <ArrowUpRight className="h-4 w-4" />
+                        </button>
+                    ) : (
+                        <button
+                            type="button"
+                            disabled={Boolean(cartaAbriendoId)}
+                            onClick={() => abrirPremioConAnimacion(premioCentral)}
+                            style={{ backgroundColor: colorPrimario }}
+                            className="inline-flex items-center gap-2 rounded-2xl px-6 py-3 text-xs font-black uppercase tracking-wider text-slate-950 shadow-xl transition hover:scale-[1.02] hover:brightness-110 disabled:opacity-60 sm:text-sm"
+                        >
+                            <Ticket className="h-4 w-4" />
+                            Participar en {premioCentral.titulo} ({infoTiempoCentral.etiqueta}
+                            )
+                            <ArrowUpRight className="h-4 w-4" />
+                        </button>
+                    )}
                 </div>
             </div>
         </section>

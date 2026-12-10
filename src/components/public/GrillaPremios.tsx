@@ -1,3 +1,4 @@
+//src/components/public/GrillaPremios.tsx
 "use client";
 
 import { useState } from "react";
@@ -11,7 +12,7 @@ interface GrillaPremiosProps {
     colorPrimario: string;
 }
 
-type FiltroPremios = "TODOS" | "GRATIS" | "REFERIDOS";
+type FiltroPremios = "TODOS" | "GRATIS" | "REFERIDOS" | "PROXIMAMENTE";
 
 export default function GrillaPremios({
     premios,
@@ -21,12 +22,18 @@ export default function GrillaPremios({
     const [premioTerminos, setPremioTerminos] =
         useState<PremioPublicoDTO | null>(null);
 
-    const hayGratis = premios.some((p) => !p.esDePago);
-    const hayReferidos = premios.some((p) => p.usaReferidos);
+    const hayGratis = premios.some(
+        (p) => p.estado === "ACTIVO" && !p.esDePago
+    );
+    const hayReferidos = premios.some(
+        (p) => p.estado === "ACTIVO" && p.usaReferidos
+    );
+    const hayProximamente = premios.some((p) => p.estado === "PROXIMAMENTE");
 
     const premiosFiltrados = premios.filter((p) => {
-        if (filtro === "GRATIS") return !p.esDePago;
-        if (filtro === "REFERIDOS") return p.usaReferidos;
+        if (filtro === "GRATIS") return p.estado === "ACTIVO" && !p.esDePago;
+        if (filtro === "REFERIDOS") return p.estado === "ACTIVO" && p.usaReferidos;
+        if (filtro === "PROXIMAMENTE") return p.estado === "PROXIMAMENTE";
         return true;
     });
 
@@ -44,41 +51,45 @@ export default function GrillaPremios({
                         Catálogo Oficial
                     </p>
                     <h2 className="mt-1 text-2xl font-black text-white sm:text-3xl">
-                        Premios y Promociones Activas
+                        Premios y Promociones
                     </h2>
                 </div>
 
-                {(hayGratis || hayReferidos) && premios.length > 0 && (
-                    <div className="flex flex-wrap gap-2">
-                        {(
-                            [
-                                { id: "TODOS", label: "Todos" },
-                                ...(hayGratis ? [{ id: "GRATIS", label: "Gratis" }] : []),
-                                ...(hayReferidos
-                                    ? [{ id: "REFERIDOS", label: "Con Referidos" }]
-                                    : []),
-                            ] as { id: FiltroPremios; label: string }[]
-                        ).map((btn) => {
-                            const activo = filtro === btn.id;
-                            return (
-                                <button
-                                    key={btn.id}
-                                    type="button"
-                                    onClick={() => setFiltro(btn.id)}
-                                    className={`rounded-xl px-3.5 py-2 text-xs font-bold transition ${activo
-                                        ? "text-slate-950 shadow"
-                                        : "border border-slate-800 bg-slate-900/70 text-slate-300 hover:border-slate-700 hover:text-white"
-                                        }`}
-                                    style={
-                                        activo ? { backgroundColor: colorPrimario } : undefined
-                                    }
-                                >
-                                    {btn.label}
-                                </button>
-                            );
-                        })}
-                    </div>
-                )}
+                {(hayGratis || hayReferidos || hayProximamente) &&
+                    premios.length > 0 && (
+                        <div className="flex flex-wrap gap-2">
+                            {(
+                                [
+                                    { id: "TODOS", label: "Todos" },
+                                    ...(hayGratis ? [{ id: "GRATIS", label: "Gratis" }] : []),
+                                    ...(hayReferidos
+                                        ? [{ id: "REFERIDOS", label: "Con Referidos" }]
+                                        : []),
+                                    ...(hayProximamente
+                                        ? [{ id: "PROXIMAMENTE", label: "Próximamente" }]
+                                        : []),
+                                ] as { id: FiltroPremios; label: string }[]
+                            ).map((btn) => {
+                                const activo = filtro === btn.id;
+                                return (
+                                    <button
+                                        key={btn.id}
+                                        type="button"
+                                        onClick={() => setFiltro(btn.id)}
+                                        className={`rounded-xl px-3.5 py-2 text-xs font-bold transition ${activo
+                                                ? "text-slate-950 shadow"
+                                                : "border border-slate-800 bg-slate-900/70 text-slate-300 hover:border-slate-700 hover:text-white"
+                                            }`}
+                                        style={
+                                            activo ? { backgroundColor: colorPrimario } : undefined
+                                        }
+                                    >
+                                        {btn.label}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    )}
             </div>
 
             {premiosFiltrados.length === 0 ? (

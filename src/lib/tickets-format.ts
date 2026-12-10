@@ -20,7 +20,10 @@ export function formatearCodigoTicket(
     correlativo: number
 ): string {
     const serieLimpia = (serie || "T001").trim().toUpperCase();
-    const longitud = Math.min(10, Math.max(2, Math.floor(longitudCorrelativo || 5)));
+    const longitud = Math.min(
+        10,
+        Math.max(2, Math.floor(longitudCorrelativo || 5))
+    );
     const numero = String(Math.max(1, correlativo)).padStart(longitud, "0");
     return `${serieLimpia}${separador ?? "-"}${numero}`;
 }
@@ -73,6 +76,11 @@ export const OPCIONES_ESTADO_PREMIO: {
             claseBadge: "bg-slate-700/60 text-slate-300 border-slate-600/50",
         },
         {
+            valor: "PROXIMAMENTE",
+            etiqueta: "Próximamente",
+            claseBadge: "bg-purple-500/15 text-purple-300 border-purple-500/40",
+        },
+        {
             valor: "ACTIVO",
             etiqueta: "Activo (Público)",
             claseBadge: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
@@ -90,6 +98,6 @@ export const OPCIONES_ESTADO_PREMIO: {
         {
             valor: "SORTEADO",
             etiqueta: "Sorteado",
-            claseBadge: "bg-purple-500/15 text-purple-300 border-purple-500/30",
+            claseBadge: "bg-indigo-500/15 text-indigo-300 border-indigo-500/30",
         },
     ];

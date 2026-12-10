@@ -1,3 +1,4 @@
+//src/app/api/public/inscribir/route.ts
 import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import crypto from "crypto";
@@ -13,6 +14,7 @@ import {
 } from "@/lib/inscripciones-service";
 import {
     calcularPrecioConReferidos,
+    normalizarDescuentoCantidad,
     normalizarEscalaPrecios,
 } from "@/lib/precios-referidos";
 
@@ -41,7 +43,11 @@ const referidoLoteSchema = z.object({
 
 const inscribirSchema = z.object({
     premioId: z.string().min(1, "Premio inválido"),
-    dni: z.string().trim().min(8, "El DNI debe tener al menos 8 dígitos").max(12),
+    dni: z
+        .string()
+        .trim()
+        .min(8, "El DNI debe tener al menos 8 dígitos")
+        .max(12),
     nombres: z.string().trim().min(2, "Ingresa tus nombres").max(100),
     apellidos: z.string().trim().min(2, "Ingresa tus apellidos").max(100),
     whatsapp: z
@@ -49,7 +55,7 @@ const inscribirSchema = z.object({
         .trim()
         .min(9, "Ingresa un número de WhatsApp válido")
         .max(20),
-    cantidadTickets: z.number().int().min(1).max(50).default(1),
+    cantidadTickets: z.number().int().min(1).max(100).default(1),
     codigoReferido: z.string().trim().max(20).optional().default(""),
     referidosLote: z
         .array(referidoLoteSchema)
@@ -94,7 +100,10 @@ export async function POST(request: Request) {
 
         if (whatsappLimpio.length < 9) {
             return NextResponse.json(
-                { error: "Ingresa un WhatsApp válido para el titular (mínimo 9 dígitos)." },
+                {
+                    error:
+                        "Ingresa un WhatsApp válido para el titular (mínimo 9 dígitos).",
+                },
                 { status: 400 }
             );
         }
@@ -167,6 +176,16 @@ export async function POST(request: Request) {
             );
         }
 
+        if (premio.estado === "PROXIMAMENTE") {
+            return NextResponse.json(
+                {
+                    error:
+                        "Este premio está en modo PRÓXIMAMENTE y aún no abre inscripciones.",
+                },
+                { status: 400 }
+            );
+        }
+
         if (premio.estado !== "ACTIVO") {
             return NextResponse.json(
                 { error: "Este premio ya no acepta nuevas inscripciones." },
@@ -215,6 +234,9 @@ export async function POST(request: Request) {
         }
 
         const escalaNormalizada = normalizarEscalaPrecios(premio.escalaPrecios);
+        const escalaDescuentoCantidad = normalizarDescuentoCantidad(
+            premio.escalaDescuentoCantidad
+        );
 
         const resultado = await prisma.$transaction(async (tx) => {
             // 1. Buscar o crear participante titular por DNI (DNI inmutable si ya existe)
@@ -294,7 +316,7 @@ export async function POST(request: Request) {
                 },
             });
 
-            // 4. Calcular precios oficiales en el servidor
+            // 4. Calcular precios oficiales en el servidor (referidos + descuento por cantidad)
             const calculoPrecio = calcularPrecioConReferidos({
                 esDePago: premio.esDePago,
                 precioBase: Number(premio.precioTicket),
@@ -305,6 +327,8 @@ export async function POST(request: Request) {
                 referidosPreviosAprobados,
                 cantidadTicketsTitular: cantidadTitular,
                 cantidadReferidosEnLote: referidosLimpios.length,
+                usaDescuentoCantidad: premio.usaDescuentoCantidad,
+                escalaDescuentoCantidad,
             });
 
             // 5. Validar código de referido externo usado por el titular (si ingresó uno)
@@ -559,7 +583,11 @@ export async function POST(request: Request) {
 
                 if (esGratis) {
                     if (referidorExternoId) {
-                        await sincronizarProgresoReferido(tx, premio.id, referidorExternoId);
+                        await sincronizarProgresoReferido(
+                            tx,
+                            premio.id,
+                            referidorExternoId
+                        );
                     }
                     if (participantesReferidos.length > 0) {
                         await sincronizarProgresoReferido(tx, premio.id, titular.id);

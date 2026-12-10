@@ -1,5 +1,11 @@
 import { prisma } from "@/lib/prisma";
-import type { TipoAnimacion } from "@prisma/client";
+import type { EstadoPremio, TipoAnimacion } from "@prisma/client";
+import {
+    normalizarDescuentoCantidad,
+    normalizarEscalaPrecios,
+    type TramoDescuentoCantidad,
+    type TramoPrecioReferido,
+} from "@/lib/precios-referidos";
 
 export interface RedSocialItem {
     nombre: string;
@@ -39,21 +45,29 @@ export interface PremioPublicoDTO {
     descripcion: string | null;
     imagenPrincipalUrl: string;
     animacionImagen: TipoAnimacion;
+    estado: EstadoPremio;
     destacado: boolean;
     mostrarContador: boolean;
     mostrarStock: boolean;
     fechaSorteo: string;
     fechaEntrega: string | null;
+    canalSorteoNombre: string | null;
+    canalSorteoUrl: string | null;
     esDePago: boolean;
     precioTicket: number;
     maxTicketsTotal: number | null;
     ticketsEmitidos: number;
+    usaDescuentoCantidad: boolean;
+    escalaDescuentoCantidad: TramoDescuentoCantidad[];
     usaReferidos: boolean;
     metaReferidos: number;
     incluyePropioEnMeta: boolean;
     premioAutomaticoReferido: string | null;
     sorteoExtraReferidos: boolean;
     premioSorteoReferidos: string | null;
+    usaEscalaPrecios: boolean;
+    escalaPrecios: TramoPrecioReferido[];
+    precioMinimoTicket: number;
     serieTicket: string;
     terminosEspecificos: string | null;
 }
@@ -89,7 +103,7 @@ export async function obtenerDatosInicioPublico(): Promise<{
             },
         }),
         prisma.premio.findMany({
-            where: { estado: "ACTIVO" },
+            where: { estado: { in: ["ACTIVO", "PROXIMAMENTE"] } },
             orderBy: [{ destacado: "desc" }, { orden: "asc" }, { fechaSorteo: "asc" }],
             include: {
                 _count: {
@@ -129,7 +143,13 @@ export async function obtenerDatosInicioPublico(): Promise<{
         premioSlug: b.premio?.estado === "ACTIVO" ? b.premio.slug : null,
     }));
 
-    const premios: PremioPublicoDTO[] = premiosDb.map((p) => ({
+    // Mostrar primero los premios ACTIVOS y luego los PROXIMAMENTE
+    const premiosOrdenados = [...premiosDb].sort((a, b) => {
+        if (a.estado === b.estado) return 0;
+        return a.estado === "ACTIVO" ? -1 : 1;
+    });
+
+    const premios: PremioPublicoDTO[] = premiosOrdenados.map((p) => ({
         id: p.id,
         slug: p.slug,
         titulo: p.titulo,
@@ -137,21 +157,31 @@ export async function obtenerDatosInicioPublico(): Promise<{
         descripcion: p.descripcion,
         imagenPrincipalUrl: p.imagenPrincipalUrl,
         animacionImagen: p.animacionImagen,
+        estado: p.estado,
         destacado: p.destacado,
         mostrarContador: p.mostrarContador,
         mostrarStock: p.mostrarStock,
         fechaSorteo: p.fechaSorteo.toISOString(),
         fechaEntrega: p.fechaEntrega ? p.fechaEntrega.toISOString() : null,
+        canalSorteoNombre: p.canalSorteoNombre || null,
+        canalSorteoUrl: p.canalSorteoUrl || null,
         esDePago: p.esDePago,
         precioTicket: Number(p.precioTicket),
         maxTicketsTotal: p.maxTicketsTotal,
         ticketsEmitidos: p._count.tickets,
+        usaDescuentoCantidad: p.usaDescuentoCantidad,
+        escalaDescuentoCantidad: normalizarDescuentoCantidad(
+            p.escalaDescuentoCantidad
+        ),
         usaReferidos: p.usaReferidos,
         metaReferidos: p.metaReferidos,
         incluyePropioEnMeta: p.incluyePropioEnMeta,
         premioAutomaticoReferido: p.premioAutomaticoReferido,
         sorteoExtraReferidos: p.sorteoExtraReferidos,
         premioSorteoReferidos: p.premioSorteoReferidos,
+        usaEscalaPrecios: p.usaEscalaPrecios,
+        escalaPrecios: normalizarEscalaPrecios(p.escalaPrecios),
+        precioMinimoTicket: Number(p.precioMinimoTicket),
         serieTicket: p.serieTicket,
         terminosEspecificos: p.terminosEspecificos,
     }));

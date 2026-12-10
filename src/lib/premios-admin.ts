@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { normalizarEscalaPrecios } from "@/lib/precios-referidos";
+import {
+    normalizarDescuentoCantidad,
+    normalizarEscalaPrecios,
+} from "@/lib/precios-referidos";
 
 const imagenGaleriaSchema = z.object({
     url: z.string().trim().min(1, "URL de imagen inválida"),
@@ -13,6 +16,16 @@ const imagenGaleriaSchema = z.object({
 const tramoPrecioSchema = z.object({
     minPersonas: z.number().int().min(1, "La cantidad mínima debe ser al menos 1"),
     precio: z.number().min(0, "El precio del tramo no puede ser negativo"),
+});
+
+const tramoDescuentoCantidadSchema = z.object({
+    minTickets: z
+        .number()
+        .int()
+        .min(2, "La cantidad mínima para descuento debe ser al menos 2 tickets"),
+    descuentoSoles: z
+        .number()
+        .positive("El descuento en soles debe ser mayor a 0"),
 });
 
 export const premioBodySchema = z.object({
@@ -29,22 +42,38 @@ export const premioBodySchema = z.object({
         .enum(["NINGUNA", "FLOTAR", "PULSO", "BRILLO", "REBOTE", "ZOOM"])
         .default("FLOTAR"),
     estado: z
-        .enum(["BORRADOR", "ACTIVO", "PAUSADO", "FINALIZADO", "SORTEADO"])
+        .enum([
+            "BORRADOR",
+            "PROXIMAMENTE",
+            "ACTIVO",
+            "PAUSADO",
+            "FINALIZADO",
+            "SORTEADO",
+        ])
         .default("BORRADOR"),
     destacado: z.boolean().default(false),
     orden: z.number().int().min(0).default(0),
 
     mostrarContador: z.boolean().default(true),
     mostrarStock: z.boolean().default(true),
-    fechaInicio: z.string().min(1, "Fecha de inicio requerida"),
-    fechaSorteo: z.string().min(1, "Fecha de sorteo requerida"),
+    // En PROXIMAMENTE pueden venir vacías y el servidor asigna fechas temporales seguras
+    fechaInicio: z.string().nullable().optional(),
+    fechaSorteo: z.string().nullable().optional(),
     fechaEntrega: z.string().nullable().optional(),
+
+    // Canal de transmisión del sorteo (ej. Facebook Live, TikTok Live, YouTube)
+    canalSorteoNombre: z.string().trim().max(80).nullable().optional(),
+    canalSorteoUrl: z.string().trim().max(400).nullable().optional(),
 
     esDePago: z.boolean().default(true),
     precioTicket: z.number().min(0, "El precio no puede ser negativo").default(0),
     permitirMultiplesTickets: z.boolean().default(true),
     maxTicketsTotal: z.number().int().positive().nullable().optional(),
     maxTicketsPorPersona: z.number().int().min(0).default(0),
+
+    // Descuento por cantidad de tickets (sin referidos)
+    usaDescuentoCantidad: z.boolean().default(false),
+    escalaDescuentoCantidad: z.array(tramoDescuentoCantidadSchema).default([]),
 
     usaReferidos: z.boolean().default(false),
     metaReferidos: z.number().int().min(1).max(500).default(9),
@@ -59,21 +88,35 @@ export const premioBodySchema = z.object({
     descuentoAplicaATitular: z.boolean().default(true),
     permiteInscripcionGrupal: z.boolean().default(false),
 
-    serieTicket: z
-        .string()
-        .trim()
-        .min(1, "La serie del ticket es obligatoria (ej: E001)")
-        .max(20, "La serie no puede exceder 20 caracteres")
-        .regex(
-            /^[A-Za-z0-9]+$/,
-            "La serie solo puede contener letras y números sin espacios"
-        ),
+    // En PROXIMAMENTE puede omitirse y el servidor usa un valor temporal seguro
+    serieTicket: z.string().trim().max(20).optional().default(""),
     separadorTicket: z.string().max(3).default("-"),
     longitudCorrelativo: z.number().int().min(2).max(10).default(5),
 
     terminosEspecificos: z.string().nullable().optional(),
     imagenes: z.array(imagenGaleriaSchema).default([]),
 });
+
+export function validarYNormalizarCanalSorteo(
+    nombre?: string | null,
+    url?: string | null
+): { ok: true; nombre: string | null; url: string | null } | { ok: false; error: string } {
+    const nombreLimpio = (nombre || "").trim() || null;
+    const urlLimpia = (url || "").trim() || null;
+
+    if (urlLimpia && !/^https?:\/\//i.test(urlLimpia)) {
+        return {
+            ok: false,
+            error: "El enlace del canal del sorteo debe iniciar con https:// o http://",
+        };
+    }
+
+    return {
+        ok: true,
+        nombre: nombreLimpio,
+        url: urlLimpia,
+    };
+}
 
 export function serializarPremioAdmin(p: {
     id: string;
@@ -92,11 +135,15 @@ export function serializarPremioAdmin(p: {
     fechaInicio: Date;
     fechaSorteo: Date;
     fechaEntrega: Date | null;
+    canalSorteoNombre: string | null;
+    canalSorteoUrl: string | null;
     esDePago: boolean;
     precioTicket: unknown;
     permitirMultiplesTickets: boolean;
     maxTicketsTotal: number | null;
     maxTicketsPorPersona: number;
+    usaDescuentoCantidad: boolean;
+    escalaDescuentoCantidad: unknown;
     usaReferidos: boolean;
     metaReferidos: number;
     incluyePropioEnMeta: boolean;
@@ -144,11 +191,17 @@ export function serializarPremioAdmin(p: {
         fechaInicio: p.fechaInicio.toISOString(),
         fechaSorteo: p.fechaSorteo.toISOString(),
         fechaEntrega: p.fechaEntrega ? p.fechaEntrega.toISOString() : null,
+        canalSorteoNombre: p.canalSorteoNombre || "",
+        canalSorteoUrl: p.canalSorteoUrl || "",
         esDePago: p.esDePago,
         precioTicket: Number(p.precioTicket),
         permitirMultiplesTickets: p.permitirMultiplesTickets,
         maxTicketsTotal: p.maxTicketsTotal,
         maxTicketsPorPersona: p.maxTicketsPorPersona,
+        usaDescuentoCantidad: p.usaDescuentoCantidad,
+        escalaDescuentoCantidad: normalizarDescuentoCantidad(
+            p.escalaDescuentoCantidad
+        ),
         usaReferidos: p.usaReferidos,
         metaReferidos: p.metaReferidos,
         incluyePropioEnMeta: p.incluyePropioEnMeta,

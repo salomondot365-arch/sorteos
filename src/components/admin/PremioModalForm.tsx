@@ -16,6 +16,9 @@ import {
     Trash2,
     Sparkles,
     TrendingDown,
+    Tv,
+    Tag,
+    Clock,
 } from "lucide-react";
 import SubirImagenControl from "@/components/admin/SubirImagenControl";
 import AnimacionImagen from "@/components/public/AnimacionImagen";
@@ -27,6 +30,7 @@ import {
 } from "@/lib/tickets-format";
 import {
     calcularPrecioConReferidos,
+    type TramoDescuentoCantidad,
     type TramoPrecioReferido,
 } from "@/lib/precios-referidos";
 
@@ -55,11 +59,15 @@ export interface PremioAdminItem {
     fechaInicio: string;
     fechaSorteo: string;
     fechaEntrega: string | null;
+    canalSorteoNombre: string;
+    canalSorteoUrl: string;
     esDePago: boolean;
     precioTicket: number;
     permitirMultiplesTickets: boolean;
     maxTicketsTotal: number | null;
     maxTicketsPorPersona: number;
+    usaDescuentoCantidad: boolean;
+    escalaDescuentoCantidad: TramoDescuentoCantidad[];
     usaReferidos: boolean;
     metaReferidos: number;
     incluyePropioEnMeta: boolean;
@@ -89,6 +97,14 @@ interface PremioModalFormProps {
     onCerrar: () => void;
     onGuardado: (premio: PremioAdminItem, esEdicion: boolean) => void;
 }
+
+const CANALES_SUGERIDOS = [
+    "Facebook Live",
+    "TikTok Live",
+    "Instagram Live",
+    "YouTube Live",
+    "Kick / Twitch",
+];
 
 function isoADateTimeLocal(iso: string | null | undefined): string {
     if (!iso) return "";
@@ -124,7 +140,9 @@ export default function PremioModalForm({
     const [slug, setSlug] = useState(premioEditar?.slug || "");
     const [slugManual, setSlugManual] = useState(esEdicion);
     const [subtitulo, setSubtitulo] = useState(premioEditar?.subtitulo || "");
-    const [descripcion, setDescripcion] = useState(premioEditar?.descripcion || "");
+    const [descripcion, setDescripcion] = useState(
+        premioEditar?.descripcion || ""
+    );
     const [imagenPrincipalUrl, setImagenPrincipalUrl] = useState<string | null>(
         premioEditar?.imagenPrincipalUrl || null
     );
@@ -158,6 +176,14 @@ export default function PremioModalForm({
         premioEditar ? isoADateTimeLocal(premioEditar.fechaEntrega) : ""
     );
 
+    // Canal de transmisión del sorteo
+    const [canalSorteoNombre, setCanalSorteoNombre] = useState(
+        premioEditar?.canalSorteoNombre || ""
+    );
+    const [canalSorteoUrl, setCanalSorteoUrl] = useState(
+        premioEditar?.canalSorteoUrl || ""
+    );
+
     const [esDePago, setEsDePago] = useState(premioEditar?.esDePago ?? true);
     const [precioTicket, setPrecioTicket] = useState(
         premioEditar ? String(premioEditar.precioTicket) : "20"
@@ -170,6 +196,23 @@ export default function PremioModalForm({
     );
     const [maxTicketsPorPersona, setMaxTicketsPorPersona] = useState(
         String(premioEditar?.maxTicketsPorPersona ?? 0)
+    );
+
+    // Descuento por cantidad de tickets (sin referidos)
+    const [usaDescuentoCantidad, setUsaDescuentoCantidad] = useState(
+        premioEditar?.usaDescuentoCantidad ?? false
+    );
+    const [escalaDescuentoCantidad, setEscalaDescuentoCantidad] = useState<
+        TramoDescuentoCantidad[]
+    >(
+        premioEditar?.escalaDescuentoCantidad &&
+            premioEditar.escalaDescuentoCantidad.length > 0
+            ? premioEditar.escalaDescuentoCantidad
+            : [
+                { minTickets: 5, descuentoSoles: 5 },
+                { minTickets: 10, descuentoSoles: 10 },
+                { minTickets: 20, descuentoSoles: 15 },
+            ]
     );
 
     const [usaReferidos, setUsaReferidos] = useState(
@@ -234,6 +277,24 @@ export default function PremioModalForm({
     const [guardando, setGuardando] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
+    const esProximamente = estado === "PROXIMAMENTE";
+
+    // Asegurar que PROXIMAMENTE esté disponible en el selector
+    const opcionesEstado = OPCIONES_ESTADO_PREMIO.some(
+        (op) => op.valor === "PROXIMAMENTE"
+    )
+        ? OPCIONES_ESTADO_PREMIO
+        : [
+            OPCIONES_ESTADO_PREMIO[0],
+            {
+                valor: "PROXIMAMENTE" as EstadoPremio,
+                etiqueta: "Próximamente",
+                claseBadge:
+                    "border-purple-500/40 bg-purple-500/15 text-purple-300",
+            },
+            ...OPCIONES_ESTADO_PREMIO.slice(1),
+        ];
+
     const handleTituloChange = (valor: string) => {
         setTitulo(valor);
         if (!slugManual) {
@@ -241,6 +302,35 @@ export default function PremioModalForm({
         }
     };
 
+    // Tramos descuento por cantidad de tickets (sin referidos)
+    const agregarTramoCantidad = () => {
+        const ultimo =
+            escalaDescuentoCantidad[escalaDescuentoCantidad.length - 1];
+        const nuevoMin = ultimo ? ultimo.minTickets + 5 : 5;
+        const nuevoDesc = ultimo ? ultimo.descuentoSoles + 5 : 5;
+        setEscalaDescuentoCantidad((prev) => [
+            ...prev,
+            { minTickets: nuevoMin, descuentoSoles: nuevoDesc },
+        ]);
+    };
+
+    const actualizarTramoCantidad = (
+        idx: number,
+        campo: keyof TramoDescuentoCantidad,
+        valor: number
+    ) => {
+        setEscalaDescuentoCantidad((prev) =>
+            prev.map((tramo, i) =>
+                i === idx ? { ...tramo, [campo]: valor } : tramo
+            )
+        );
+    };
+
+    const eliminarTramoCantidad = (idx: number) => {
+        setEscalaDescuentoCantidad((prev) => prev.filter((_, i) => i !== idx));
+    };
+
+    // Tramos escala por referidos
     const agregarTramoEscala = () => {
         const ultimo = escalaPrecios[escalaPrecios.length - 1];
         const nuevoMin = ultimo ? ultimo.minPersonas + 5 : 5;
@@ -337,7 +427,7 @@ export default function PremioModalForm({
     };
 
     const vistaPreviaTicket = formatearCodigoTicket(
-        serieTicket,
+        serieTicket || "PRX",
         separadorTicket,
         Number(longitudCorrelativo) || 5,
         (premioEditar?.ultimoCorrelativo ?? 0) + 1
@@ -346,7 +436,23 @@ export default function PremioModalForm({
     const metaNum = Math.max(1, Number(metaReferidos) || 1);
     const totalParticipantesMeta = incluyePropioEnMeta ? metaNum + 1 : metaNum;
 
-    // Simulación rápida de ejemplo para mostrarle al admin cómo cobrará el sistema
+    // Simulación rápida para descuento por cantidad (sin referidos)
+    const primerTramoCant = escalaDescuentoCantidad[0]?.minTickets || 5;
+    const simulacionCantidad = calcularPrecioConReferidos({
+        esDePago,
+        precioBase: Number(precioTicket) || 0,
+        usaEscalaPrecios: false,
+        escalaPrecios: [],
+        precioMinimoTicket: 0,
+        descuentoAplicaATitular: true,
+        referidosPreviosAprobados: 0,
+        cantidadTicketsTitular: primerTramoCant,
+        cantidadReferidosEnLote: 0,
+        usaDescuentoCantidad,
+        escalaDescuentoCantidad,
+    });
+
+    // Simulación rápida para escala de referidos
     const simulacionCinco = calcularPrecioConReferidos({
         esDePago,
         precioBase: Number(precioTicket) || 0,
@@ -372,8 +478,18 @@ export default function PremioModalForm({
         const sorteoIso = dateTimeLocalAIso(fechaSorteo);
         const entregaIso = fechaEntrega ? dateTimeLocalAIso(fechaEntrega) : null;
 
-        if (!inicioIso || !sorteoIso) {
+        if (!esProximamente && (!inicioIso || !sorteoIso)) {
             setError("Ingresa fechas válidas de inicio y sorteo.");
+            return;
+        }
+
+        if (
+            canalSorteoUrl.trim() &&
+            !/^https?:\/\//i.test(canalSorteoUrl.trim())
+        ) {
+            setError(
+                "El enlace del canal del sorteo debe iniciar con https:// o http://"
+            );
             return;
         }
 
@@ -396,6 +512,8 @@ export default function PremioModalForm({
                 fechaInicio: inicioIso,
                 fechaSorteo: sorteoIso,
                 fechaEntrega: entregaIso,
+                canalSorteoNombre: canalSorteoNombre.trim() || null,
+                canalSorteoUrl: canalSorteoUrl.trim() || null,
                 esDePago,
                 precioTicket: esDePago ? Number(precioTicket) || 0 : 0,
                 permitirMultiplesTickets,
@@ -407,6 +525,19 @@ export default function PremioModalForm({
                     0,
                     Math.floor(Number(maxTicketsPorPersona) || 0)
                 ),
+                usaDescuentoCantidad: esDePago ? usaDescuentoCantidad : false,
+                escalaDescuentoCantidad:
+                    esDePago && usaDescuentoCantidad
+                        ? escalaDescuentoCantidad
+                            .map((t) => ({
+                                minTickets: Math.max(
+                                    2,
+                                    Math.floor(Number(t.minTickets) || 2)
+                                ),
+                                descuentoSoles: Math.max(0, Number(t.descuentoSoles) || 0),
+                            }))
+                            .filter((t) => t.descuentoSoles > 0)
+                        : [],
                 usaReferidos,
                 metaReferidos: metaNum,
                 incluyePropioEnMeta,
@@ -417,7 +548,10 @@ export default function PremioModalForm({
                 escalaPrecios:
                     esDePago && usaEscalaPrecios
                         ? escalaPrecios.map((t) => ({
-                            minPersonas: Math.max(1, Math.floor(Number(t.minPersonas) || 1)),
+                            minPersonas: Math.max(
+                                1,
+                                Math.floor(Number(t.minPersonas) || 1)
+                            ),
                             precio: Math.max(0, Number(t.precio) || 0),
                         }))
                         : [],
@@ -508,6 +642,22 @@ export default function PremioModalForm({
                         </div>
                     )}
 
+                    {esProximamente && (
+                        <div className="flex items-start gap-2.5 rounded-2xl border border-purple-500/40 bg-purple-500/10 p-3.5 text-xs text-purple-200">
+                            <Clock className="mt-0.5 h-4 w-4 shrink-0 text-purple-300" />
+                            <div>
+                                <strong className="block text-purple-100">
+                                    Modo PRÓXIMAMENTE activado
+                                </strong>
+                                Puedes publicar este premio solo con su título, descripción y
+                                fotos. En la web aparecerá anunciado como{" "}
+                                <strong>PRÓXIMAMENTE</strong> (sin habilitar compras). Cuando
+                                esté listo, vuelve aquí, cámbialo a <strong>ACTIVO</strong> y
+                                define su fecha, precio y descuentos.
+                            </div>
+                        </div>
+                    )}
+
                     {/* SECCIÓN 1: DATOS PRINCIPALES */}
                     <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/40 p-5">
                         <h3 className="flex items-center gap-2 text-sm font-bold text-white">
@@ -554,7 +704,7 @@ export default function PremioModalForm({
                                     type="text"
                                     value={subtitulo}
                                     onChange={(e) => setSubtitulo(e.target.value)}
-                                    placeholder="Ej: Participa desde S/ 20 o suma 4 amigos y paga solo S/ 10 cada uno"
+                                    placeholder="Ej: Participa desde S/ 20 o lleva 5 tickets y ahorra S/ 5"
                                     className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-amber-400"
                                 />
                             </div>
@@ -581,7 +731,7 @@ export default function PremioModalForm({
                                     onChange={(e) => setEstado(e.target.value as EstadoPremio)}
                                     className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-amber-400"
                                 >
-                                    {OPCIONES_ESTADO_PREMIO.map((op) => (
+                                    {opcionesEstado.map((op) => (
                                         <option key={op.valor} value={op.valor}>
                                             {op.etiqueta}
                                         </option>
@@ -769,21 +919,26 @@ export default function PremioModalForm({
                         </div>
                     </div>
 
-                    {/* SECCIÓN 3: FECHAS Y CONTADOR */}
+                    {/* SECCIÓN 3: FECHAS, HORA Y CANAL DEL SORTEO EN VIVO */}
                     <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/40 p-5">
                         <h3 className="flex items-center gap-2 text-sm font-bold text-white">
                             <Calendar className="h-4 w-4 text-amber-400" />
-                            3. Fechas del Sorteo y Entrega
+                            3. Fecha, Hora y Canal de Transmisión del Sorteo
+                            {esProximamente && (
+                                <span className="rounded-full bg-purple-500/20 px-2.5 py-0.5 text-[10px] font-bold text-purple-300">
+                                    Opcional en Próximamente
+                                </span>
+                            )}
                         </h3>
 
                         <div className="grid gap-4 sm:grid-cols-3">
                             <div className="space-y-1.5">
                                 <label className="text-xs font-semibold text-slate-300">
-                                    Fecha de inicio *
+                                    Fecha de inicio {esProximamente ? "(opcional)" : "*"}
                                 </label>
                                 <input
                                     type="datetime-local"
-                                    required
+                                    required={!esProximamente}
                                     value={fechaInicio}
                                     onChange={(e) => setFechaInicio(e.target.value)}
                                     className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs text-white outline-none focus:border-amber-400"
@@ -792,11 +947,11 @@ export default function PremioModalForm({
 
                             <div className="space-y-1.5">
                                 <label className="text-xs font-semibold text-slate-300">
-                                    Fecha y hora del sorteo *
+                                    Fecha y hora del sorteo {esProximamente ? "(opcional)" : "*"}
                                 </label>
                                 <input
                                     type="datetime-local"
-                                    required
+                                    required={!esProximamente}
                                     value={fechaSorteo}
                                     onChange={(e) => setFechaSorteo(e.target.value)}
                                     className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs text-white outline-none focus:border-amber-400"
@@ -813,6 +968,60 @@ export default function PremioModalForm({
                                     onChange={(e) => setFechaEntrega(e.target.value)}
                                     className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs text-white outline-none focus:border-amber-400"
                                 />
+                            </div>
+                        </div>
+
+                        {/* Canal de red social (1 clic desde las tarjetas) */}
+                        <div className="space-y-3 rounded-2xl border border-slate-800 bg-slate-950/70 p-4">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <p className="flex items-center gap-1.5 text-xs font-bold text-white">
+                                    <Tv className="h-4 w-4 text-sky-400" />
+                                    Canal / Red Social del Sorteo en Vivo (botón de 1 clic en
+                                    tarjetas)
+                                </p>
+                                <div className="flex flex-wrap gap-1.5">
+                                    {CANALES_SUGERIDOS.map((sug) => (
+                                        <button
+                                            key={sug}
+                                            type="button"
+                                            onClick={() => setCanalSorteoNombre(sug)}
+                                            className={`rounded-lg px-2 py-1 text-[10px] font-bold transition ${canalSorteoNombre === sug
+                                                    ? "bg-sky-500 text-slate-950"
+                                                    : "border border-slate-700 bg-slate-900 text-slate-300 hover:text-white"
+                                                }`}
+                                        >
+                                            {sug}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+
+                            <div className="grid gap-3 sm:grid-cols-2">
+                                <div className="space-y-1">
+                                    <label className="text-[11px] font-semibold text-slate-300">
+                                        Nombre del canal / red social
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={canalSorteoNombre}
+                                        onChange={(e) => setCanalSorteoNombre(e.target.value)}
+                                        placeholder="Ej: Facebook Live, TikTok Live, YouTube"
+                                        className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
+                                    />
+                                </div>
+
+                                <div className="space-y-1">
+                                    <label className="text-[11px] font-semibold text-slate-300">
+                                        Enlace directo del canal (https://...)
+                                    </label>
+                                    <input
+                                        type="url"
+                                        value={canalSorteoUrl}
+                                        onChange={(e) => setCanalSorteoUrl(e.target.value)}
+                                        placeholder="https://www.tiktok.com/@tuusuario"
+                                        className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
+                                    />
+                                </div>
                             </div>
                         </div>
 
@@ -839,11 +1048,16 @@ export default function PremioModalForm({
                         </div>
                     </div>
 
-                    {/* SECCIÓN 4: COSTO Y NOMENCLATURA DE TICKETS */}
+                    {/* SECCIÓN 4: COSTO, DESCUENTO POR CANTIDAD Y NOMENCLATURA */}
                     <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/40 p-5">
                         <h3 className="flex items-center gap-2 text-sm font-bold text-white">
                             <Ticket className="h-4 w-4 text-amber-400" />
-                            4. Modalidad de Pago y Nomenclatura de Tickets Únicos
+                            4. Modalidad de Pago, Descuentos por Cantidad y Tickets
+                            {esProximamente && (
+                                <span className="rounded-full bg-purple-500/20 px-2.5 py-0.5 text-[10px] font-bold text-purple-300">
+                                    Editable al activar
+                                </span>
+                            )}
                         </h3>
 
                         <div className="grid gap-4 sm:grid-cols-2">
@@ -853,8 +1067,8 @@ export default function PremioModalForm({
                                         ¿Este premio tiene costo por ticket?
                                     </p>
                                     <p className="mt-0.5 text-[11px] text-slate-400">
-                                        Si lo desactivas, será GRATIS y entregará ticket automático
-                                        sin pedir comprobante de pago.
+                                        Si lo desactivas, será GRATIS y mostrará un botón directo
+                                        para ingresar DNI y obtener ticket al instante.
                                     </p>
                                 </div>
                                 <input
@@ -868,13 +1082,14 @@ export default function PremioModalForm({
                             {esDePago ? (
                                 <div className="space-y-1.5">
                                     <label className="text-xs font-semibold text-slate-300">
-                                        Precio base por ticket (S/) *
+                                        Precio base por ticket (S/){" "}
+                                        {esProximamente ? "(opcional)" : "*"}
                                     </label>
                                     <input
                                         type="number"
                                         step="0.50"
-                                        min="0.50"
-                                        required
+                                        min={esProximamente ? "0" : "0.50"}
+                                        required={!esProximamente}
                                         value={precioTicket}
                                         onChange={(e) => setPrecioTicket(e.target.value)}
                                         className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-amber-400"
@@ -882,8 +1097,8 @@ export default function PremioModalForm({
                                 </div>
                             ) : (
                                 <div className="flex items-center rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-200">
-                                    Modalidad GRATUITA: el participante ingresa sus datos y
-                                    recibe su ticket al instante.
+                                    Modalidad GRATUITA: el botón llevará directo a rellenar el DNI
+                                    y entregar el ticket automático al instante.
                                 </div>
                             )}
                         </div>
@@ -929,6 +1144,145 @@ export default function PremioModalForm({
                             </label>
                         </div>
 
+                        {/* DESCUENTO POR CANTIDAD DE TICKETS (SIN REFERIDOS) */}
+                        {esDePago && (
+                            <div className="space-y-4 rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-4">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2">
+                                        <Tag className="h-4 w-4 text-emerald-400" />
+                                        <p className="text-xs font-extrabold text-emerald-300">
+                                            Descuento por Cantidad de Tickets Comprados (sin
+                                            referidos)
+                                        </p>
+                                    </div>
+                                    <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-bold text-emerald-200">
+                                        <input
+                                            type="checkbox"
+                                            checked={usaDescuentoCantidad}
+                                            onChange={(e) => {
+                                                setUsaDescuentoCantidad(e.target.checked);
+                                                if (e.target.checked) {
+                                                    setPermitirMultiplesTickets(true);
+                                                }
+                                            }}
+                                            className="h-4 w-4 accent-emerald-400"
+                                        />
+                                        Activar descuento por volumen
+                                    </label>
+                                </div>
+
+                                {usaDescuentoCantidad && (
+                                    <div className="space-y-3 border-t border-emerald-500/20 pt-3">
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <p className="text-[11px] text-slate-300">
+                                                Ejemplo: desde 5 tickets bajar S/ 5 del total, desde 10
+                                                bajar S/ 10, desde 20 bajar S/ 15.
+                                            </p>
+                                            <button
+                                                type="button"
+                                                onClick={agregarTramoCantidad}
+                                                className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/20 px-2.5 py-1.5 text-[11px] font-bold text-emerald-200 hover:bg-emerald-500/30"
+                                            >
+                                                <Plus className="h-3.5 w-3.5" />
+                                                Agregar tramo
+                                            </button>
+                                        </div>
+
+                                        {escalaDescuentoCantidad.length === 0 ? (
+                                            <p className="text-xs text-slate-400">
+                                                Agrega al menos un tramo (ej: desde 5 tickets → bajar S/
+                                                5).
+                                            </p>
+                                        ) : (
+                                            <div className="space-y-2">
+                                                {escalaDescuentoCantidad.map((tramo, idx) => (
+                                                    <div
+                                                        key={`cant-${idx}`}
+                                                        className="grid grid-cols-12 items-center gap-2 rounded-xl border border-slate-800 bg-slate-950 p-2.5"
+                                                    >
+                                                        <div className="col-span-5 flex items-center gap-2">
+                                                            <span className="text-[11px] text-slate-400">
+                                                                Desde
+                                                            </span>
+                                                            <input
+                                                                type="number"
+                                                                min={2}
+                                                                value={tramo.minTickets}
+                                                                onChange={(e) =>
+                                                                    actualizarTramoCantidad(
+                                                                        idx,
+                                                                        "minTickets",
+                                                                        Math.max(2, Number(e.target.value))
+                                                                    )
+                                                                }
+                                                                className="w-20 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-white"
+                                                            />
+                                                            <span className="text-[11px] text-slate-400">
+                                                                tickets
+                                                            </span>
+                                                        </div>
+
+                                                        <div className="col-span-5 flex items-center gap-2">
+                                                            <span className="text-[11px] text-slate-400">
+                                                                Bajar S/
+                                                            </span>
+                                                            <input
+                                                                type="number"
+                                                                step="0.50"
+                                                                min={0.5}
+                                                                value={tramo.descuentoSoles}
+                                                                onChange={(e) =>
+                                                                    actualizarTramoCantidad(
+                                                                        idx,
+                                                                        "descuentoSoles",
+                                                                        Math.max(0, Number(e.target.value))
+                                                                    )
+                                                                }
+                                                                className="w-24 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-white"
+                                                            />
+                                                        </div>
+
+                                                        <div className="col-span-2 flex justify-end">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => eliminarTramoCantidad(idx)}
+                                                                className="rounded-lg border border-red-500/30 bg-red-500/10 p-1.5 text-red-300 hover:bg-red-500/20"
+                                                                aria-label="Eliminar tramo de descuento"
+                                                            >
+                                                                <Trash2 className="h-3.5 w-3.5" />
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+
+                                        {/* Vista previa en vivo del descuento por volumen */}
+                                        <div className="rounded-xl border border-slate-800 bg-slate-950/90 p-3 text-xs text-slate-300">
+                                            <p className="font-bold text-emerald-300">
+                                                Ejemplo en vivo (comprando {primerTramoCant} tickets sin
+                                                referidos):
+                                            </p>
+                                            <p className="mt-1">
+                                                Precio normal:{" "}
+                                                <strong className="text-slate-200">
+                                                    S/ {simulacionCantidad.totalSinDescuento.toFixed(2)}
+                                                </strong>{" "}
+                                                • Descuento:{" "}
+                                                <strong className="text-emerald-400">
+                                                    -S/ {simulacionCantidad.descuentoCantidadSoles.toFixed(2)}
+                                                </strong>{" "}
+                                                • Total a pagar:{" "}
+                                                <strong className="text-white">
+                                                    S/ {simulacionCantidad.totalAPagar.toFixed(2)}
+                                                </strong>
+                                            </p>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
                         {/* Nomenclatura personalizada */}
                         <div className="space-y-3 rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4">
                             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -943,11 +1297,12 @@ export default function PremioModalForm({
                             <div className="grid gap-3 sm:grid-cols-3">
                                 <div className="space-y-1">
                                     <label className="text-[11px] font-semibold text-slate-300">
-                                        Serie (Ej: E001, B001, C125) *
+                                        Serie (Ej: E001, B001, C125){" "}
+                                        {esProximamente ? "(opcional)" : "*"}
                                     </label>
                                     <input
                                         type="text"
-                                        required
+                                        required={!esProximamente}
                                         maxLength={20}
                                         value={serieTicket}
                                         onChange={(e) =>
@@ -1083,9 +1438,7 @@ export default function PremioModalForm({
                                         <input
                                             type="text"
                                             value={premioSorteoReferidos}
-                                            onChange={(e) =>
-                                                setPremioSorteoReferidos(e.target.value)
-                                            }
+                                            onChange={(e) => setPremioSorteoReferidos(e.target.value)}
                                             placeholder="Ej: Sorteo extra de una casa / TV / bono entre los que cumplan los 10"
                                             className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-400"
                                         />
@@ -1339,6 +1692,8 @@ export default function PremioModalForm({
                                 </>
                             ) : esEdicion ? (
                                 "Guardar Cambios"
+                            ) : esProximamente ? (
+                                "Publicar como Próximamente"
                             ) : (
                                 "Crear Premio"
                             )}

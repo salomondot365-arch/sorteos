@@ -19,6 +19,7 @@ enum RolUsuario {
 
 enum EstadoPremio {
   BORRADOR
+  PROXIMAMENTE
   ACTIVO
   PAUSADO
   FINALIZADO
@@ -161,12 +162,16 @@ model Premio {
   destacado                Boolean            @default(false)
   orden                    Int                @default(0)
 
-  // Visibilidad y fechas (cuenta regresiva y entrega)
+  // Visibilidad y fechas (cuenta regresiva, hora y entrega)
   mostrarContador          Boolean            @default(true)
   mostrarStock             Boolean            @default(true)
   fechaInicio              DateTime           @default(now())
   fechaSorteo              DateTime
   fechaEntrega             DateTime?
+
+  // Canal de transmisión en vivo del sorteo (1 clic desde las tarjetas)
+  canalSorteoNombre        String?
+  canalSorteoUrl           String?
 
   // Modalidad de costo y límites
   esDePago                 Boolean            @default(true)
@@ -174,6 +179,11 @@ model Premio {
   permitirMultiplesTickets Boolean            @default(true)
   maxTicketsTotal          Int?
   maxTicketsPorPersona     Int                @default(0)
+
+  // Descuento por cantidad de tickets comprados (sin referidos)
+  // JSON: [{ "minTickets": 5, "descuentoSoles": 5 }, { "minTickets": 10, "descuentoSoles": 10 }]
+  usaDescuentoCantidad     Boolean            @default(false)
+  escalaDescuentoCantidad  Json?
 
   // Configuración de referidos por premio (Ej: inscríbete + 9 = 10 -> casaca gratis)
   usaReferidos             Boolean            @default(false)
